@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">الدنف</string>
+    <string name="adhan_channel_name">تنبيهات الآذان</string>
+    <string name="adhan_channel_desc">إشعارات ومواعيد الآذان بملء الشاشة</string>
+    <string name="adhan_service_channel_name">تشغيل صوت الآذان</string>
+    <string name="adhan_stop">إيقاف الآذان</string>
+    <string name="adhan_mute">صامت</string>
+    <string name="widget_prayer_times_label">مواقيت الصلاة - الدنف</string>
+    <string name="widget_prayer_times_description">مواقيت الصلاة اليومية بتصميم إسلامي مع التحديث التلقائي</string>
+    <string name="widget_radio_label">راديو القرآن - الدنف</string>
+    <string name="widget_radio_description">مشغل إذاعات القرآن الكريم بتصميم راديو كلاسيكي كبير وواضح</string>
+    <string name="radio_channel_name">إذاعة القرآن الكريم</string>
+    <string name="dhikr_channel_name">تذكير الأذكار الدوري</string>
+    <string name="dhikr_silent_channel_name">تذكير الأذكار (صامت)</string>
+    <string name="dhikr_channel_desc">إشعارات دورية للأذكار والتسبيح والاستغفار حسب المدة المحددة</string>
+    <string name="dhikr_action_next">الذكر التالي</string>
+    <string name="dhikr_action_pause">إيقاف مؤقت</string>
+    <string name="dhikr_service_channel_name">النطق الصوتي للأذكار</string>
+    <string name="dhikr_voice_stop">إيقاف الصوت</string>
+</resources>

@@ -1,0 +1,6 @@
+{
+  "name": "الدنف",
+  "description": "تطبيق إسلامي متكامل للمصحف الشريف ومواقيت الصلاة والآذان واتجاه القبلة",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="260dp"
+    android:height="64dp"
+    android:viewportWidth="260"
+    android:viewportHeight="64">
+    <!-- Outer green pill + right arabesque tail silhouette -->
+    <path
+        android:pathData="M 28,10 L 156,10 C 168,10 178,4 196,4 C 216,4 226,14 238,22 C 246,27 254,30 256,32 C 254,34 246,37 238,42 C 226,50 216,60 196,60 C 178,60 168,54 156,54 L 28,54 C 15,54 6,44 6,32 C 6,20 15,10 28,10 Z"
+        android:fillColor="#4D8522"
+        android:strokeColor="#3D4539"
+        android:strokeWidth="2.2"
+        android:strokeLineJoin="round" />
+
+    <!-- Right floral background mint halo -->
+    <path
+        android:pathData="M 164,15 C 175,14 184,8 199,8 C 215,8 224,18 235,25 C 241,28 247,30.5 250,32 C 247,33.5 241,36 235,39 C 224,46 215,56 199,56 C 184,56 175,50 164,49 C 170,42 172,37 172,32 C 172,27 170,22 164,15 Z"
+        android:fillColor="#BFD4B9"
+        android:strokeColor="#3D4539"
+        android:strokeWidth="1.4" />
+
+    <!-- Top & bottom green side leaves flanking the rosette -->
+    <path
+        android:pathData="M 171,14 C 180,9 190,10 195,15 C 187,18 179,19 171,14 Z M 171,50 C 180,55 190,54 195,49 C 187,46 179,45 171,50 Z M 214,13 C 223,14 231,20 236,27 C 226,26 219,21 214,13 Z M 214,51 C 223,50 231,44 236,37 C 226,38 219,43 214,51 Z"
+        android:fillColor="#5FA629"
+        android:strokeColor="#3D4539"
+        android:strokeWidth="1.2"
+        android:strokeLineJoin="round" />
+
+    <!-- Right pointed finial bud -->
+    <path
+        android:pathData="M 232,27 C 240,26 247,29 252,32 C 247,35 240,38 232,37 C 235,34 235,30 232,27 Z"
+        android:fillColor="#E46EA7"
+        android:strokeColor="#3D4539"
+        android:strokeWidth="1.2" />
+
+    <!-- 8-petal pink rosette -->
+    <path
+        android:pathData="M 205.80,30.61 Q 213.10,28.48 218.50,32.00 Q 213.10,35.52 205.80,33.39 Z M 205.38,34.41 Q 212.04,38.07 213.37,44.37 Q 207.07,43.04 203.41,36.38 Z M 202.39,36.80 Q 204.52,44.10 201.00,49.50 Q 197.48,44.10 199.61,36.80 Z M 198.59,36.38 Q 194.93,43.04 188.63,44.37 Q 189.96,38.07 196.62,34.41 Z M 196.20,33.39 Q 188.90,35.52 183.50,32.00 Q 188.90,28.48 196.20,30.61 Z M 196.62,29.59 Q 189.96,25.93 188.63,19.63 Q 194.93,20.96 198.59,27.62 Z M 199.61,27.20 Q 197.48,19.90 201.00,14.50 Q 204.52,19.90 202.39,27.20 Z M 203.41,27.62 Q 207.07,20.96 213.37,19.63 Q 212.04,25.93 205.38,29.59 Z"
+        android:fillColor="#EEAACB"
+        android:strokeColor="#3D4539"
+        android:strokeWidth="1.2"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M 204.07,31.11 Q 208.74,29.75 212.20,32.00 Q 208.74,34.25 204.07,32.89 Z M 203.80,33.54 Q 208.07,35.88 208.92,39.92 Q 204.88,39.07 202.54,34.80 Z M 201.89,35.07 Q 203.25,39.74 201.00,43.20 Q 198.75,39.74 200.11,35.07 Z M 199.46,34.80 Q 197.12,39.07 193.08,39.92 Q 193.93,35.88 198.20,33.54 Z M 197.93,32.89 Q 193.26,34.25 189.80,32.00 Q 193.26,29.75 197.93,31.11 Z M 198.20,30.46 Q 193.93,28.12 193.08,24.08 Q 197.12,24.93 199.46,29.20 Z M 200.11,28.93 Q 198.75,24.26 201.00,20.80 Q 203.25,24.26 201.89,28.93 Z M 202.54,29.20 Q 204.88,24.93 208.92,24.08 Q 208.07,28.12 203.80,30.46 Z"
+        android:fillColor="#E46EA7"
+        android:strokeColor="#3D4539"
+        android:strokeWidth="0.9"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M 201,27.5 A 4.5,4.5 0 1,1 200.99,27.5 Z"
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#3D4539"
+        android:strokeWidth="1.1" />
+
+    <!-- Left pill border highlight strip -->
+    <path
+        android:pathData="M 26,11.5 L 154,11.5 C 164,11.5 170,19 170,32 C 170,45 164,52.5 154,52.5 L 26,52.5 C 16,52.5 9,44 9,32 C 9,20 16,11.5 26,11.5 Z"
+        android:fillColor="#5FA629"
+        android:strokeColor="#3D4539"
+        android:strokeWidth="1.2" />
+
+    <!-- Inner scalloped parchment plaque for page number -->
+    <path
+        android:pathData="M 28,14 L 152,14 C 158,14 162,19 165,24 C 167,28 167,36 165,40 C 162,45 158,50 152,50 L 28,50 C 22,50 18,45 15,40 C 13,36 13,28 15,24 C 18,19 22,14 28,14 Z"
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#3D4539"
+        android:strokeWidth="1.5"
+        android:strokeLineJoin="round" />
+
+    <!-- Tiny left terminal pink jewel -->
+    <path
+        android:pathData="M 12,29 C 14.5,29 16,30.5 16,32 C 16,33.5 14.5,35 12,35 C 9.5,35 8,33.5 8,32 C 8,30.5 9.5,29 12,29 Z"
+        android:fillColor="#E46EA7"
+        android:strokeColor="#3D4539"
+        android:strokeWidth="1.0" />
+</vector>
