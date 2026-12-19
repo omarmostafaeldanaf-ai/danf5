@@ -177,10 +177,12 @@ data class OfflineReciter(
 ) {
     fun buildSurahDownloadUrls(surahId: Int): List<String> {
         val padded = surahId.coerceIn(1, 114).toString().padStart(3, '0')
-        return listOf(
-            "$mp3QuranServerBase/$padded.mp3",
-            "https://cdn.islamic.network/quran/audio-surah/128/$alQuranCloudEdition/$surahId.mp3"
-        ).distinct()
+        return buildList {
+            add("$mp3QuranServerBase/$padded.mp3")
+            if (alQuranCloudEdition.isNotBlank()) {
+                add("https://cdn.islamic.network/quran/audio-surah/128/$alQuranCloudEdition/$surahId.mp3")
+            }
+        }.distinct()
     }
 }
 
@@ -226,6 +228,27 @@ val OFFLINE_RECITERS = listOf(
         styleAr = "مرتل • تلاوة ندية",
         mp3QuranServerBase = "https://server6.mp3quran.net/qtm",
         alQuranCloudEdition = "ar.alafasy"
+    ),
+    OfflineReciter(
+        id = "ajmy",
+        nameAr = "أحمد بن علي العجمي",
+        styleAr = "مرتل • حفص عن عاصم",
+        mp3QuranServerBase = "https://cdn.mp3quran.net/audio/ahmad-ajmi/r1",
+        alQuranCloudEdition = ""
+    ),
+    OfflineReciter(
+        id = "hatem_waer",
+        nameAr = "حاتم فريد الواعر",
+        styleAr = "مرتل • حفص عن عاصم",
+        mp3QuranServerBase = "https://cdn.mp3quran.net/audio/hatem-waer/r1",
+        alQuranCloudEdition = ""
+    ),
+    OfflineReciter(
+        id = "hassan_saleh",
+        nameAr = "حسن صالح",
+        styleAr = "مرتل • حفص عن عاصم",
+        mp3QuranServerBase = "https://cdn.mp3quran.net/audio/hassan-saleh/r1",
+        alQuranCloudEdition = ""
     )
 )
 
