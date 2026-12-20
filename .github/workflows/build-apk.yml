@@ -187,23 +187,76 @@ jobs:
             fi
 
             echo "Validating release keystore before build..."
-            if ! keytool -list -alias upload -keystore "$KEYSTORE_PATH" -storepass:env STORE_PASSWORD >/tmp/keytool_list.out 2>&1; then
-              echo "::error::Failed to open keystore or find alias 'upload' using STORE_PASSWORD."
-              cat /tmp/keytool_list.out
+            cat <<'JAVA' > /tmp/CheckKeystore.java
+          import java.io.File;
+          import java.security.KeyStore;
+
+          public class CheckKeystore {
+            public static void main(String[] args) throws Exception {
+              File file = new File(System.getenv("KEYSTORE_PATH"));
+              String storePass = System.getenv("STORE_PASSWORD");
+              String keyPass = System.getenv("KEY_PASSWORD");
+              String alias = "upload";
+
+              KeyStore ks;
+              try {
+                ks = KeyStore.getInstance(file, storePass.toCharArray());
+              } catch (Exception e) {
+                System.err.println("STORE_OPEN_FAILED: " + e.getMessage());
+                System.exit(2);
+                return;
+              }
+
+              if (!ks.containsAlias(alias)) {
+                System.err.println("ALIAS_MISSING: alias '" + alias + "' not found. Available: " + java.util.Collections.list(ks.aliases()));
+                System.exit(3);
+                return;
+              }
+
+              if (keyPass != null && !keyPass.isEmpty()) {
+                try {
+                  if (ks.getKey(alias, keyPass.toCharArray()) != null) {
+                    System.out.println("KEY_OK");
+                    System.exit(0);
+                    return;
+                  }
+                } catch (Exception ignored) {
+                  // Fall through to try STORE_PASSWORD
+                }
+              }
+
+              try {
+                if (ks.getKey(alias, storePass.toCharArray()) != null) {
+                  System.out.println("USE_STORE_PASSWORD");
+                  System.exit(0);
+                  return;
+                }
+              } catch (Exception e) {
+                System.err.println("KEY_FAILED: " + e.getMessage());
+                System.exit(4);
+                return;
+              }
+              System.err.println("KEY_NULL");
+              System.exit(4);
+            }
+          }
+          JAVA
+            CHECK_OUT="$(java /tmp/CheckKeystore.java 2>/tmp/check_ks.err)"
+            CHECK_CODE=$?
+            rm -f /tmp/CheckKeystore.java
+            if [ "$CHECK_CODE" -ne 0 ]; then
+              echo "::error::Release keystore validation failed (code $CHECK_CODE)."
+              cat /tmp/check_ks.err
+              rm -f /tmp/check_ks.err
               exit 1
             fi
-
-            if ! keytool -certreq -alias upload -keystore "$KEYSTORE_PATH" -storepass:env STORE_PASSWORD -keypass:env KEY_PASSWORD >/dev/null 2>/tmp/keytool_key.err; then
-              if [ "$KEY_PASSWORD" != "$STORE_PASSWORD" ] && keytool -certreq -alias upload -keystore "$KEYSTORE_PATH" -storepass:env STORE_PASSWORD -keypass:env STORE_PASSWORD >/dev/null 2>&1; then
-                echo "KEY_PASSWORD did not match; using STORE_PASSWORD for key 'upload'."
-                export KEY_PASSWORD="$STORE_PASSWORD"
-              else
-                echo "::error::Failed to decrypt private key 'upload' from keystore (neither KEY_PASSWORD nor STORE_PASSWORD worked)."
-                cat /tmp/keytool_key.err
-                exit 1
-              fi
+            rm -f /tmp/check_ks.err
+            if [ "$CHECK_OUT" = "USE_STORE_PASSWORD" ]; then
+              echo "KEY_PASSWORD did not match key 'upload'; using STORE_PASSWORD."
+              export KEY_PASSWORD="$STORE_PASSWORD"
+            else
+              echo "Keystore and key 'upload' validated successfully."
             fi
-            rm -f /tmp/keytool_list.out /tmp/keytool_key.err
 
             ./gradlew :app:assembleRelease --no-daemon --console=plain
             cp app/build/outputs/apk/release/app-release.apk dist/AlDanaf-release.apk
