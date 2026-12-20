@@ -628,7 +628,14 @@ fun SettingsScreen(
                             is AppUpdateState.Idle -> "يعمل التطبيق أوفلاين بالكامل. اضغط للتحقق عند توفر الإنترنت."
                             is AppUpdateState.Checking -> "جاري التحقق من وجود تحديث جديد..."
                             is AppUpdateState.UpToDate -> "لديك أحدث إصدار متاح (${s.currentVersionName})."
-                            is AppUpdateState.Available -> "يتوفر تحديث جديد: الإصدار ${s.info.versionName}"
+                            is AppUpdateState.Available -> {
+                                val verLabel = if (s.info.versionName == s.currentVersionName) {
+                                    "${s.info.versionName} (بناء ${s.info.versionCode})"
+                                } else {
+                                    s.info.versionName
+                                }
+                                "يتوفر تحديث جديد: الإصدار $verLabel"
+                            }
                             is AppUpdateState.Error -> s.messageAr
                         }
                         val statusColor = when (appUpdateState) {

@@ -1,5 +1,6 @@
 package com.example.ui.theme
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -13,7 +14,135 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.model.AppThemeStyle
+
+@Immutable
+data class HeroBannerPalette(
+    @param:DrawableRes val bannerResId: Int,
+    val scrimTop: Color,
+    val scrimMid: Color,
+    val starColor: Color,
+    val subtitleColor: Color,
+    val chipContainer: Color,
+    val chipBorder: Color,
+    val chipIconTint: Color,
+    val themeToggleTint: Color,
+    val hijriPillContainer: Color,
+    val hijriPillBorder: Color,
+    val hijriTextColor: Color,
+    val tunePillContainer: Color,
+    val tunePillBorder: Color,
+    val gregorianTextColor: Color
+)
+
+private val BeigeOliveHeroPalette = HeroBannerPalette(
+    bannerResId = R.drawable.img_home_banner,
+    scrimTop = Color(0xC2131B0B),
+    scrimMid = Color(0x88243016),
+    starColor = Color(0x2BF6E3A6),
+    subtitleColor = Color(0xFFDCE8BC),
+    chipContainer = Color(0xB8192410),
+    chipBorder = Color(0x66DCE8BC),
+    chipIconTint = Color(0xFFDCE8BC),
+    themeToggleTint = Color(0xFFF6E3A6),
+    hijriPillContainer = Color(0xD61A2611),
+    hijriPillBorder = Color(0xAAE5C467),
+    hijriTextColor = Color(0xFFF7E4A6),
+    tunePillContainer = Color(0xB01A2611),
+    tunePillBorder = Color(0x70E5C467),
+    gregorianTextColor = Color(0xFFF0EBDA)
+)
+
+private val AndalusTealHeroPalette = HeroBannerPalette(
+    bannerResId = R.drawable.img_home_banner_andalus,
+    scrimTop = Color(0xC8052321),
+    scrimMid = Color(0x8E0B3B37),
+    starColor = Color(0x2E8BEBE2),
+    subtitleColor = Color(0xFFC2F0EB),
+    chipContainer = Color(0xB8072E2B),
+    chipBorder = Color(0x669BE5DD),
+    chipIconTint = Color(0xFF9DECE3),
+    themeToggleTint = Color(0xFFF5D8A8),
+    hijriPillContainer = Color(0xDB062F2C),
+    hijriPillBorder = Color(0xAA68DDD1),
+    hijriTextColor = Color(0xFFCFFAF5),
+    tunePillContainer = Color(0xB3062F2C),
+    tunePillBorder = Color(0x7068DDD1),
+    gregorianTextColor = Color(0xFFE1F4F2)
+)
+
+private val MeccaBurgundyHeroPalette = HeroBannerPalette(
+    bannerResId = R.drawable.img_home_banner_burgundy,
+    scrimTop = Color(0xCC2C0B15),
+    scrimMid = Color(0x904A1424),
+    starColor = Color(0x30F2C89B),
+    subtitleColor = Color(0xFFF6D6DC),
+    chipContainer = Color(0xBC380E1A),
+    chipBorder = Color(0x66F0C5CF),
+    chipIconTint = Color(0xFFF5C9D3),
+    themeToggleTint = Color(0xFFF6D6A8),
+    hijriPillContainer = Color(0xDC3C0E1B),
+    hijriPillBorder = Color(0xAAE2B37E),
+    hijriTextColor = Color(0xFFFCE2C4),
+    tunePillContainer = Color(0xB83C0E1B),
+    tunePillBorder = Color(0x75E2B37E),
+    gregorianTextColor = Color(0xFFF7EAE7)
+)
+
+private val BlackEmeraldHeroPalette = HeroBannerPalette(
+    bannerResId = R.drawable.img_home_banner_night,
+    scrimTop = Color(0xB8040B06),
+    scrimMid = Color(0x7A09180E),
+    starColor = Color(0x284ADE80),
+    subtitleColor = Color(0xFFB3F2C9),
+    chipContainer = Color(0xC2091B10),
+    chipBorder = Color(0x664ADE80),
+    chipIconTint = Color(0xFF6EE7A0),
+    themeToggleTint = Color(0xFF86EFAC),
+    hijriPillContainer = Color(0xDE0B2616),
+    hijriPillBorder = Color(0xAA34D399),
+    hijriTextColor = Color(0xFFBBF7D0),
+    tunePillContainer = Color(0xBA0B2616),
+    tunePillBorder = Color(0x7034D399),
+    gregorianTextColor = Color(0xFFE0F2E6)
+)
+
+private val RoyalNavyGoldHeroPalette = HeroBannerPalette(
+    bannerResId = R.drawable.img_home_banner_navy,
+    scrimTop = Color(0xBF050A18),
+    scrimMid = Color(0x820D1B3B),
+    starColor = Color(0x2EE5BD52),
+    subtitleColor = Color(0xFFC5DAF7),
+    chipContainer = Color(0xC20F1D3D),
+    chipBorder = Color(0x667DB0EC),
+    chipIconTint = Color(0xFF9AC5F8),
+    themeToggleTint = Color(0xFFF5D87B),
+    hijriPillContainer = Color(0xE0112246),
+    hijriPillBorder = Color(0xB3E5BD52),
+    hijriTextColor = Color(0xFFFCE38A),
+    tunePillContainer = Color(0xBA112246),
+    tunePillBorder = Color(0x75E5BD52),
+    gregorianTextColor = Color(0xFFE4ECF9)
+)
+
+private val HaramForestHeroPalette = HeroBannerPalette(
+    bannerResId = R.drawable.img_home_banner_forest,
+    scrimTop = Color(0xBC04130D),
+    scrimMid = Color(0x7E09291E),
+    starColor = Color(0x2CE8C468),
+    subtitleColor = Color(0xFFBDF5DF),
+    chipContainer = Color(0xC20A2A1F),
+    chipBorder = Color(0x666FE2B7),
+    chipIconTint = Color(0xFF6FE2B7),
+    themeToggleTint = Color(0xFFF3D98B),
+    hijriPillContainer = Color(0xE00C2E22),
+    hijriPillBorder = Color(0xB3E8C468),
+    hijriTextColor = Color(0xFFF5E3A8),
+    tunePillContainer = Color(0xBA0C2E22),
+    tunePillBorder = Color(0x75E8C468),
+    gregorianTextColor = Color(0xFFE0F2EA)
+)
 
 @Immutable
 data class AlDanafExtendedColors(
@@ -21,7 +150,8 @@ data class AlDanafExtendedColors(
     val mushafFrame: Color,
     val mushafHighlight: Color,
     val goldAccent: Color,
-    val isDark: Boolean
+    val isDark: Boolean,
+    val heroBanner: HeroBannerPalette = BeigeOliveHeroPalette
 )
 
 data class ThemePaletteSpec(
@@ -39,7 +169,8 @@ val LocalAlDanafColors = staticCompositionLocalOf {
         mushafFrame = MushafFrameLight,
         mushafHighlight = MushafHighlightLight,
         goldAccent = OliveTertiary,
-        isDark = false
+        isDark = false,
+        heroBanner = BeigeOliveHeroPalette
     )
 }
 
@@ -196,7 +327,8 @@ fun resolveThemePaletteSpec(style: AppThemeStyle): ThemePaletteSpec = when (styl
             mushafFrame = MushafFrameLight,
             mushafHighlight = MushafHighlightLight,
             goldAccent = OliveTertiary,
-            isDark = false
+            isDark = false,
+            heroBanner = BeigeOliveHeroPalette
         ),
         previewBg = BeigeBackground,
         previewPrimary = OlivePrimary,
@@ -211,7 +343,8 @@ fun resolveThemePaletteSpec(style: AppThemeStyle): ThemePaletteSpec = when (styl
             mushafFrame = MushafFrameTealLight,
             mushafHighlight = MushafHighlightTealLight,
             goldAccent = AndalusCopperTertiary,
-            isDark = false
+            isDark = false,
+            heroBanner = AndalusTealHeroPalette
         ),
         previewBg = TealLightBackground,
         previewPrimary = AndalusTealPrimary,
@@ -226,7 +359,8 @@ fun resolveThemePaletteSpec(style: AppThemeStyle): ThemePaletteSpec = when (styl
             mushafFrame = MushafFrameBurgundyLight,
             mushafHighlight = MushafHighlightBurgundyLight,
             goldAccent = MeccaGoldTertiary,
-            isDark = false
+            isDark = false,
+            heroBanner = MeccaBurgundyHeroPalette
         ),
         previewBg = BurgundyLightBackground,
         previewPrimary = MeccaBurgundyPrimary,
@@ -241,7 +375,8 @@ fun resolveThemePaletteSpec(style: AppThemeStyle): ThemePaletteSpec = when (styl
             mushafFrame = MushafFrameDark,
             mushafHighlight = MushafHighlightDark,
             goldAccent = EmeraldTertiary,
-            isDark = true
+            isDark = true,
+            heroBanner = BlackEmeraldHeroPalette
         ),
         previewBg = BlackBackground,
         previewPrimary = EmeraldPrimary,
@@ -256,7 +391,8 @@ fun resolveThemePaletteSpec(style: AppThemeStyle): ThemePaletteSpec = when (styl
             mushafFrame = MushafFrameNavyDark,
             mushafHighlight = MushafHighlightNavyDark,
             goldAccent = NavyGoldPrimary,
-            isDark = true
+            isDark = true,
+            heroBanner = RoyalNavyGoldHeroPalette
         ),
         previewBg = NavyDarkBackground,
         previewPrimary = NavyGoldPrimary,
@@ -271,7 +407,8 @@ fun resolveThemePaletteSpec(style: AppThemeStyle): ThemePaletteSpec = when (styl
             mushafFrame = MushafFrameForestDark,
             mushafHighlight = MushafHighlightForestDark,
             goldAccent = ForestGoldTertiary,
-            isDark = true
+            isDark = true,
+            heroBanner = HaramForestHeroPalette
         ),
         previewBg = ForestDarkBackground,
         previewPrimary = ForestMintPrimary,

@@ -52,8 +52,8 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -84,7 +84,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.R
 import com.example.data.model.AdhkarCategory
 import com.example.data.model.AppSettings
 import com.example.data.model.BookmarkSlot
@@ -102,6 +101,7 @@ import com.example.domain.HijriCalendarHelper
 import com.example.radio.RadioPlayerState
 import com.example.ui.PrayerUiState
 import com.example.ui.components.AppRoutes
+import com.example.ui.components.HomeFeatureShowcaseSection
 import com.example.ui.components.IslamicEightPointStar
 import com.example.ui.components.PillButton
 import com.example.ui.components.ShareCardPreviewSheetContent
@@ -182,14 +182,15 @@ fun HomeScreen(
                     .fillMaxWidth()
                     .widthIn(max = 680.dp)
             ) {
-        // 1. Atmospheric Spiritual Hero Header
+        // 1. Atmospheric Spiritual Hero Header (Adapts artwork & colors per theme)
+        val heroBanner = extendedColors.heroBanner
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 290.dp)
         ) {
             Image(
-                painter = painterResource(id = R.drawable.img_home_banner),
+                painter = painterResource(id = heroBanner.bannerResId),
                 contentDescription = "خلفية الدنف الإسلامية",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize()
@@ -200,15 +201,15 @@ fun HomeScreen(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color(0xBD091408),
-                                Color(0x88101E0D),
+                                heroBanner.scrimTop,
+                                heroBanner.scrimMid,
                                 MaterialTheme.colorScheme.background
                             )
                         )
                     )
             )
             IslamicEightPointStar(
-                color = Color(0x28F6E3A6),
+                color = heroBanner.starColor,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = 46.dp, end = 12.dp)
@@ -241,7 +242,7 @@ fun HomeScreen(
                             Text(
                                 text = "القرآن والحديث والذكر والآذان",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFD5E3B3),
+                                color = heroBanner.subtitleColor,
                                 maxLines = 2
                             )
                         }
@@ -254,9 +255,10 @@ fun HomeScreen(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = Color(0xB3162212),
-                                border = BorderStroke(1.dp, Color(0x66FFFFFF)),
+                                color = heroBanner.chipContainer,
+                                border = BorderStroke(1.dp, heroBanner.chipBorder),
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .heightIn(min = 42.dp)
                                     .clip(CircleShape)
                                     .clickable { onNavigate(AppRoutes.ADHAN) }
@@ -269,7 +271,7 @@ fun HomeScreen(
                                     Icon(
                                         imageVector = Icons.Default.LocationOn,
                                         contentDescription = "الموقع وإعدادات الصلاة",
-                                        tint = Color(0xFFD5E3B3),
+                                        tint = heroBanner.chipIconTint,
                                         modifier = Modifier.size(15.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -285,9 +287,10 @@ fun HomeScreen(
 
                             Surface(
                                 shape = CircleShape,
-                                color = Color(0xB3162212),
-                                border = BorderStroke(1.dp, Color(0x66FFFFFF)),
+                                color = heroBanner.chipContainer,
+                                border = BorderStroke(1.dp, heroBanner.chipBorder),
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .size(44.dp)
                                     .clip(CircleShape)
                                     .clickable { onToggleDarkMode(!settings.themeStyle.isDark) }
@@ -297,7 +300,7 @@ fun HomeScreen(
                                     Icon(
                                         imageVector = if (settings.themeStyle.isDark) Icons.Default.LightMode else Icons.Default.DarkMode,
                                         contentDescription = "تبديل المظهر",
-                                        tint = Color(0xFFF6E3A6),
+                                        tint = heroBanner.themeToggleTint,
                                         modifier = Modifier.size(19.dp)
                                     )
                                 }
@@ -305,9 +308,10 @@ fun HomeScreen(
 
                             Surface(
                                 shape = CircleShape,
-                                color = Color(0xB3162212),
-                                border = BorderStroke(1.dp, Color(0x66FFFFFF)),
+                                color = heroBanner.chipContainer,
+                                border = BorderStroke(1.dp, heroBanner.chipBorder),
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .size(44.dp)
                                     .clip(CircleShape)
                                     .clickable { onNavigate(AppRoutes.SETTINGS) }
@@ -317,7 +321,7 @@ fun HomeScreen(
                                     Icon(
                                         imageVector = Icons.Default.Settings,
                                         contentDescription = "إعدادات البرنامج",
-                                        tint = Color(0xFFD5E3B3),
+                                        tint = heroBanner.chipIconTint,
                                         modifier = Modifier.size(19.dp)
                                     )
                                 }
@@ -337,9 +341,10 @@ fun HomeScreen(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = Color(0xCC172814),
-                                border = BorderStroke(1.dp, Color(0x99E5C467)),
+                                color = heroBanner.hijriPillContainer,
+                                border = BorderStroke(1.dp, heroBanner.hijriPillBorder),
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .heightIn(min = 38.dp)
                                     .clip(CircleShape)
                                     .clickable { onNavigate(AppRoutes.HIJRI_CALENDAR) }
@@ -352,7 +357,7 @@ fun HomeScreen(
                                     Icon(
                                         imageVector = Icons.Default.NightsStay,
                                         contentDescription = "فتح التقويم الهجري",
-                                        tint = Color(0xFFF6E3A6),
+                                        tint = heroBanner.hijriTextColor,
                                         modifier = Modifier.size(15.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -361,7 +366,7 @@ fun HomeScreen(
                                         fontFamily = AmiriFontFamily,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFFF6E3A6),
+                                        color = heroBanner.hijriTextColor,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -370,9 +375,10 @@ fun HomeScreen(
 
                             Surface(
                                 shape = CircleShape,
-                                color = Color(0x99172814),
-                                border = BorderStroke(0.8.dp, Color(0x66E5C467)),
+                                color = heroBanner.tunePillContainer,
+                                border = BorderStroke(0.8.dp, heroBanner.tunePillBorder),
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .size(38.dp)
                                     .clip(CircleShape)
                                     .clickable { showHijriAdjustDialog = true }
@@ -381,7 +387,7 @@ fun HomeScreen(
                                     Icon(
                                         imageVector = Icons.Default.Tune,
                                         contentDescription = "ضبط التاريخ الهجري",
-                                        tint = Color(0xFFF6E3A6),
+                                        tint = heroBanner.hijriTextColor,
                                         modifier = Modifier.size(15.dp)
                                     )
                                 }
@@ -391,7 +397,7 @@ fun HomeScreen(
                         Text(
                             text = prayerUiState.gregorianDate,
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFEBE6D5),
+                            color = heroBanner.gregorianTextColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1276,52 +1282,28 @@ fun HomeScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 8. Secondary Services & Widgets
+        // 8. Secondary Services & Widgets — Rich Editorial Artwork Showcase
         val context = LocalContext.current
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            HomeFeatureCard(
-                title = "تلاوات القرآن بدون إنترنت",
-                subtitle = if (downloadedSurahsCount > 0) {
-                    "لديك ${downloadedSurahsCount.toArabicDigits()} سورة محملة جاهزة للتشغيل أوفلاين"
-                } else {
-                    "حمّل السور بصوت قارئك المفضل للاستماع في أي وقت"
-                },
-                icon = Icons.Default.CloudDownload,
-                onClick = { onNavigate(AppRoutes.OFFLINE_DOWNLOADS) },
-                testTag = "home_offline_downloads_card"
-            )
-            HomeFeatureCard(
-                title = "إعدادات الصلاة والآذان",
-                subtitle = "المؤذن: ${settings.selectedSheikh.nameAr} • المدينة: ${settings.location.cityName.substringBefore("،")}",
-                icon = Icons.Default.NotificationsActive,
-                onClick = { onNavigate(AppRoutes.ADHAN) },
-                testTag = "home_adhan_card"
-            )
-            HomeFeatureCard(
-                title = "إضافة ويدجت مواعيد الصلاة",
-                subtitle = "ويدجت إسلامية فخمة للشاشة الرئيسية تتحدث يومياً تلقائياً",
-                icon = Icons.Default.Widgets,
-                onClick = {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        val awm = AppWidgetManager.getInstance(context)
-                        val provider = ComponentName(context, PrayerTimesWidgetReceiver::class.java)
-                        if (awm.isRequestPinAppWidgetSupported) {
-                            runCatching { awm.requestPinAppWidget(provider, null, null) }
-                        } else {
-                            onNavigate(AppRoutes.ADHAN)
-                        }
+        HomeFeatureShowcaseSection(
+            downloadedSurahsCount = downloadedSurahsCount,
+            muezzinName = settings.selectedSheikh.nameAr,
+            cityName = settings.location.cityName.substringBefore("،"),
+            onOpenOfflineDownloads = { onNavigate(AppRoutes.OFFLINE_DOWNLOADS) },
+            onOpenAdhan = { onNavigate(AppRoutes.ADHAN) },
+            onPinWidget = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val awm = AppWidgetManager.getInstance(context)
+                    val provider = ComponentName(context, PrayerTimesWidgetReceiver::class.java)
+                    if (awm.isRequestPinAppWidgetSupported) {
+                        runCatching { awm.requestPinAppWidget(provider, null, null) }
                     } else {
                         onNavigate(AppRoutes.ADHAN)
                     }
-                },
-                testTag = "home_pin_widget_card"
-            )
-        }
+                } else {
+                    onNavigate(AppRoutes.ADHAN)
+                }
+            }
+        )
             }
         }
     }
@@ -1413,63 +1395,5 @@ fun HomeScreen(
                 }
             }
         )
-    }
-}
-
-@Composable
-private fun HomeFeatureCard(
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    onClick: () -> Unit,
-    testTag: String
-) {
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.24f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .clickable(onClick = onClick)
-            .testTag(testTag)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(46.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = title,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
     }
 }
