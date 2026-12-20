@@ -16,11 +16,11 @@ on:
       build_type:
         description: 'نوع البناء (APK)'
         required: true
-        default: 'debug'
+        default: 'release'
         type: choice
         options:
-          - debug
           - release
+          - debug
           - both
       run_tests:
         description: 'تشغيل اختبارات الوحدة قبل بناء APK'
@@ -162,14 +162,14 @@ jobs:
         run: ./gradlew :app:testDebugUnitTest --no-daemon --console=plain
 
       - name: Build Debug APK
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_type != 'release' }}
+        if: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.build_type != 'release') }}
         run: |
           ./gradlew :app:assembleDebug --no-daemon --console=plain
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk dist/AlDanaf-debug.apk
 
-      - name: Build Release APK (when release requested or upload keystore secrets configured)
-        if: ${{ (github.event_name == 'workflow_dispatch' && (inputs.build_type == 'release' || inputs.build_type == 'both')) || startsWith(github.ref, 'refs/tags/v') }}
+      - name: Build Release APK (automatic on push to main/master, tags, or manual release)
+        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))) || (github.event_name == 'workflow_dispatch' && (inputs.build_type == 'release' || inputs.build_type == 'both')) }}
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
@@ -187,6 +187,7 @@ jobs:
             fi
 
             echo "Validating release keystore before build..."
+            echo "JAVA_HOME=${JAVA_HOME:-unset}"
             cat <<'JAVA' > /tmp/CheckKeystore.java
           import java.io.File;
           import java.security.KeyStore;
@@ -207,37 +208,43 @@ jobs:
                 return;
               }
 
+              String ksType = ks.getType();
               if (!ks.containsAlias(alias)) {
                 System.err.println("ALIAS_MISSING: alias '" + alias + "' not found. Available: " + java.util.Collections.list(ks.aliases()));
                 System.exit(3);
                 return;
               }
 
+              boolean keyPassWorks = false;
               if (keyPass != null && !keyPass.isEmpty()) {
                 try {
-                  if (ks.getKey(alias, keyPass.toCharArray()) != null) {
-                    System.out.println("KEY_OK");
-                    System.exit(0);
-                    return;
-                  }
+                  keyPassWorks = ks.getKey(alias, keyPass.toCharArray()) != null;
                 } catch (Exception ignored) {
-                  // Fall through to try STORE_PASSWORD
+                  keyPassWorks = false;
                 }
               }
 
+              boolean storePassWorks = false;
+              String storeErr = "";
               try {
-                if (ks.getKey(alias, storePass.toCharArray()) != null) {
-                  System.out.println("USE_STORE_PASSWORD");
-                  System.exit(0);
-                  return;
-                }
+                storePassWorks = ks.getKey(alias, storePass.toCharArray()) != null;
               } catch (Exception e) {
-                System.err.println("KEY_FAILED: " + e.getMessage());
-                System.exit(4);
-                return;
+                storeErr = e.getMessage();
               }
-              System.err.println("KEY_NULL");
-              System.exit(4);
+
+              if ("PKCS12".equalsIgnoreCase(ksType) && storePassWorks) {
+                System.out.println("KS_TYPE=" + ksType + "|RESULT=USE_STORE_PASSWORD|KEY_OK=" + keyPassWorks);
+                System.exit(0);
+              } else if (keyPassWorks) {
+                System.out.println("KS_TYPE=" + ksType + "|RESULT=KEY_OK|KEY_OK=true");
+                System.exit(0);
+              } else if (storePassWorks) {
+                System.out.println("KS_TYPE=" + ksType + "|RESULT=USE_STORE_PASSWORD|KEY_OK=false");
+                System.exit(0);
+              } else {
+                System.err.println("KEY_FAILED (" + ksType + "): " + storeErr);
+                System.exit(4);
+              }
             }
           }
           JAVA
@@ -251,14 +258,36 @@ jobs:
               exit 1
             fi
             rm -f /tmp/check_ks.err
-            if [ "$CHECK_OUT" = "USE_STORE_PASSWORD" ]; then
-              echo "KEY_PASSWORD did not match key 'upload'; using STORE_PASSWORD."
-              export KEY_PASSWORD="$STORE_PASSWORD"
-            else
-              echo "Keystore and key 'upload' validated successfully."
-            fi
+            echo "Keystore check: ${CHECK_OUT}"
+            case "$CHECK_OUT" in
+              *RESULT=USE_STORE_PASSWORD*)
+                echo "Setting KEY_PASSWORD to STORE_PASSWORD for Gradle signing."
+                export KEY_PASSWORD="$STORE_PASSWORD"
+                ;;
+            esac
 
-            ./gradlew :app:assembleRelease --no-daemon --console=plain
+            echo "Signing env check: STORE_LEN=${#STORE_PASSWORD} KEY_LEN=${#KEY_PASSWORD} EQUAL=$([ "$STORE_PASSWORD" = "$KEY_PASSWORD" ] && echo true || echo false) FILE_BYTES=$(wc -c < "$KEYSTORE_PATH")"
+            cat <<'GRADLE' > /tmp/sign_diag.init.gradle
+          allprojects { proj ->
+            proj.plugins.withId("com.android.application") {
+              def androidExt = proj.extensions.findByName("android")
+              if (androidExt != null) {
+                proj.afterEvaluate {
+                  def rel = androidExt.signingConfigs.findByName("release")
+                  if (rel != null) {
+                    def sp = rel.storePassword ?: ""
+                    def kp = rel.keyPassword ?: ""
+                    println "GRADLE_SIGN_DIAG: file=${rel.storeFile} exists=${rel.storeFile?.exists()} alias=${rel.keyAlias} storeType=${rel.storeType} spLen=${sp.length()} kpLen=${kp.length()} equal=${sp == kp}"
+                  }
+                }
+              }
+            }
+          }
+          GRADLE
+
+            env KEYSTORE_PATH="$KEYSTORE_PATH" STORE_PASSWORD="$STORE_PASSWORD" KEY_PASSWORD="$KEY_PASSWORD" \
+              ./gradlew :app:assembleRelease --init-script /tmp/sign_diag.init.gradle --no-daemon --console=plain
+            rm -f /tmp/sign_diag.init.gradle
             cp app/build/outputs/apk/release/app-release.apk dist/AlDanaf-release.apk
           elif [ "${{ inputs.build_type }}" = "release" ] || [ "${{ inputs.build_type }}" = "both" ]; then
             echo "Release signing secrets not configured; generating CI upload keystore for signed release APK."
