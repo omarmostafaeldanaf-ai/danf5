@@ -176,9 +176,35 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           mkdir -p dist
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > my-upload-key.jks
             export KEYSTORE_PATH="${PWD}/my-upload-key.jks"
+            export STORE_PASSWORD="$(printf '%s' "$STORE_PASSWORD" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+            export KEY_PASSWORD="$(printf '%s' "$KEY_PASSWORD" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+            if [ -z "$KEY_PASSWORD" ]; then
+              export KEY_PASSWORD="$STORE_PASSWORD"
+              echo "KEY_PASSWORD secret not set; using STORE_PASSWORD."
+            fi
+
+            echo "Validating release keystore before build..."
+            if ! keytool -list -alias upload -keystore "$KEYSTORE_PATH" -storepass:env STORE_PASSWORD >/tmp/keytool_list.out 2>&1; then
+              echo "::error::Failed to open keystore or find alias 'upload' using STORE_PASSWORD."
+              cat /tmp/keytool_list.out
+              exit 1
+            fi
+
+            if ! keytool -certreq -alias upload -keystore "$KEYSTORE_PATH" -storepass:env STORE_PASSWORD -keypass:env KEY_PASSWORD >/dev/null 2>/tmp/keytool_key.err; then
+              if [ "$KEY_PASSWORD" != "$STORE_PASSWORD" ] && keytool -certreq -alias upload -keystore "$KEYSTORE_PATH" -storepass:env STORE_PASSWORD -keypass:env STORE_PASSWORD >/dev/null 2>&1; then
+                echo "KEY_PASSWORD did not match; using STORE_PASSWORD for key 'upload'."
+                export KEY_PASSWORD="$STORE_PASSWORD"
+              else
+                echo "::error::Failed to decrypt private key 'upload' from keystore (neither KEY_PASSWORD nor STORE_PASSWORD worked)."
+                cat /tmp/keytool_key.err
+                exit 1
+              fi
+            fi
+            rm -f /tmp/keytool_list.out /tmp/keytool_key.err
+
             ./gradlew :app:assembleRelease --no-daemon --console=plain
             cp app/build/outputs/apk/release/app-release.apk dist/AlDanaf-release.apk
           elif [ "${{ inputs.build_type }}" = "release" ] || [ "${{ inputs.build_type }}" = "both" ]; then
@@ -193,7 +219,7 @@ jobs:
             ./gradlew :app:assembleRelease --no-daemon --console=plain
             cp app/build/outputs/apk/release/app-release.apk dist/AlDanaf-release.apk
           else
-            echo "Skipping Release APK because KEYSTORE_BASE64 / STORE_PASSWORD / KEY_PASSWORD secrets are not set."
+            echo "Skipping Release APK because KEYSTORE_BASE64 / STORE_PASSWORD secrets are not set."
           fi
 
       - name: Upload Debug APK artifact
