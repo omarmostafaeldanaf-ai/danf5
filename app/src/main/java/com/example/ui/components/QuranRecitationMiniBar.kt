@@ -52,6 +52,7 @@ import com.example.data.model.SurahDownloadStatus
 import com.example.data.model.toArabicDigits
 import com.example.ui.RecitationPlayerUiState
 import com.example.ui.theme.AmiriFontFamily
+import com.example.ui.theme.LocalAlDanafColors
 
 @Composable
 fun QuranRecitationMiniBar(
@@ -63,11 +64,12 @@ fun QuranRecitationMiniBar(
     onOpenReciterPicker: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val playingAccent = LocalAlDanafColors.current.quranHighlights.playingAccent
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shadowElevation = 8.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+        border = BorderStroke(1.dp, playingAccent.copy(alpha = 0.45f)),
         modifier = modifier
             .fillMaxWidth()
             .testTag("quran_recitation_mini_bar")
@@ -85,7 +87,7 @@ fun QuranRecitationMiniBar(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                    color = playingAccent.copy(alpha = 0.16f),
                     modifier = Modifier.size(36.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -93,13 +95,13 @@ fun QuranRecitationMiniBar(
                             CircularProgressIndicator(
                                 strokeWidth = 2.dp,
                                 modifier = Modifier.size(18.dp),
-                                color = MaterialTheme.colorScheme.primary
+                                color = playingAccent
                             )
                         } else {
                             Icon(
                                 imageVector = if (state.isOfflineFile) Icons.Default.OfflinePin else Icons.Default.GraphicEq,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = playingAccent,
                                 modifier = Modifier.size(18.dp)
                             )
                         }

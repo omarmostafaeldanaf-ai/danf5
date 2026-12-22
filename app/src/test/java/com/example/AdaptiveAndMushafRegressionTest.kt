@@ -28,8 +28,10 @@ import com.example.data.model.AppThemeStyle
 import com.example.ui.MainViewModel
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.AlDanafTheme
+import com.example.ui.theme.resolveThemePaletteSpec
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -364,5 +366,23 @@ class AdaptiveAndMushafRegressionTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("qcf_fatiha_basmalah_joined").assertIsDisplayed()
+    }
+
+    @Test
+    fun allThemes_haveDistinctAndReadableQuranHighlightPalettes() {
+        for (style in AppThemeStyle.entries) {
+            val qh = resolveThemePaletteSpec(style).extendedColors.quranHighlights
+            val bgs = listOf(qh.playingBg, qh.bookmarkBg, qh.wirdEdgeBg, qh.wirdPageBg)
+            assertEquals("Expected 4 distinct highlight backgrounds for $style", 4, bgs.toSet().size)
+            val accents = listOf(qh.playingAccent, qh.bookmarkAccent, qh.wirdEdgeAccent)
+            assertEquals("Expected 3 distinct highlight accents for $style", 3, accents.toSet().size)
+            assertNotEquals("Playing and bookmark must differ for $style", qh.playingBg, qh.bookmarkBg)
+            for (bg in bgs) {
+                assertTrue(
+                    "Highlight alpha must stay gentle for reading in $style (got ${bg.alpha})",
+                    bg.alpha in 0.05f..0.25f
+                )
+            }
+        }
     }
 }

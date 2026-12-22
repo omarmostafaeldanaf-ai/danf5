@@ -145,13 +145,85 @@ private val HaramForestHeroPalette = HeroBannerPalette(
 )
 
 @Immutable
+data class QuranHighlightPalette(
+    val playingBg: Color,
+    val playingAccent: Color,
+    val bookmarkBg: Color,
+    val bookmarkAccent: Color,
+    val wirdPageBg: Color,
+    val wirdEdgeBg: Color,
+    val wirdEdgeAccent: Color
+)
+
+private val BeigeOliveQuranHighlights = QuranHighlightPalette(
+    playingBg = Color(0x33207F86),
+    playingAccent = Color(0xFF1E7278),
+    bookmarkBg = Color(0x2B4B5E26),
+    bookmarkAccent = Color(0xFF4B5E26),
+    wirdPageBg = Color(0x12B5811E),
+    wirdEdgeBg = Color(0x2EC28918),
+    wirdEdgeAccent = Color(0xFF9A6B12)
+)
+
+private val AndalusTealQuranHighlights = QuranHighlightPalette(
+    playingBg = Color(0x2E2563A6),
+    playingAccent = Color(0xFF1D5A9A),
+    bookmarkBg = Color(0x260E6B64),
+    bookmarkAccent = Color(0xFF0E6B64),
+    wirdPageBg = Color(0x12B46E2A),
+    wirdEdgeBg = Color(0x2DC47628),
+    wirdEdgeAccent = Color(0xFFA05B1D)
+)
+
+private val MeccaBurgundyQuranHighlights = QuranHighlightPalette(
+    playingBg = Color(0x2B3A5C99),
+    playingAccent = Color(0xFF2F508B),
+    bookmarkBg = Color(0x287B283B),
+    bookmarkAccent = Color(0xFF7B283B),
+    wirdPageBg = Color(0x14B88A2E),
+    wirdEdgeBg = Color(0x30C9972E),
+    wirdEdgeAccent = Color(0xFF9B6E18)
+)
+
+private val BlackEmeraldQuranHighlights = QuranHighlightPalette(
+    playingBg = Color(0x3838BDF8),
+    playingAccent = Color(0xFF56CBF9),
+    bookmarkBg = Color(0x2E22C55E),
+    bookmarkAccent = Color(0xFF4ADE80),
+    wirdPageBg = Color(0x12D4AF37),
+    wirdEdgeBg = Color(0x30E5C14C),
+    wirdEdgeAccent = Color(0xFFE5C14C)
+)
+
+private val RoyalNavyGoldQuranHighlights = QuranHighlightPalette(
+    playingBg = Color(0x3838D2CE),
+    playingAccent = Color(0xFF52E0DC),
+    bookmarkBg = Color(0x336096E8),
+    bookmarkAccent = Color(0xFF7DB0EC),
+    wirdPageBg = Color(0x12E5BD52),
+    wirdEdgeBg = Color(0x33F0C95A),
+    wirdEdgeAccent = Color(0xFFF0C95A)
+)
+
+private val HaramForestQuranHighlights = QuranHighlightPalette(
+    playingBg = Color(0x3638BDF8),
+    playingAccent = Color(0xFF67CFFA),
+    bookmarkBg = Color(0x303FD09B),
+    bookmarkAccent = Color(0xFF6FE2B7),
+    wirdPageBg = Color(0x14E8C468),
+    wirdEdgeBg = Color(0x33F2D27C),
+    wirdEdgeAccent = Color(0xFFF2D27C)
+)
+
+@Immutable
 data class AlDanafExtendedColors(
     val mushafPaper: Color,
     val mushafFrame: Color,
     val mushafHighlight: Color,
     val goldAccent: Color,
     val isDark: Boolean,
-    val heroBanner: HeroBannerPalette = BeigeOliveHeroPalette
+    val heroBanner: HeroBannerPalette = BeigeOliveHeroPalette,
+    val quranHighlights: QuranHighlightPalette = BeigeOliveQuranHighlights
 )
 
 data class ThemePaletteSpec(
@@ -170,7 +242,8 @@ val LocalAlDanafColors = staticCompositionLocalOf {
         mushafHighlight = MushafHighlightLight,
         goldAccent = OliveTertiary,
         isDark = false,
-        heroBanner = BeigeOliveHeroPalette
+        heroBanner = BeigeOliveHeroPalette,
+        quranHighlights = BeigeOliveQuranHighlights
     )
 }
 
@@ -328,7 +401,8 @@ fun resolveThemePaletteSpec(style: AppThemeStyle): ThemePaletteSpec = when (styl
             mushafHighlight = MushafHighlightLight,
             goldAccent = OliveTertiary,
             isDark = false,
-            heroBanner = BeigeOliveHeroPalette
+            heroBanner = BeigeOliveHeroPalette,
+            quranHighlights = BeigeOliveQuranHighlights
         ),
         previewBg = BeigeBackground,
         previewPrimary = OlivePrimary,
@@ -344,7 +418,8 @@ fun resolveThemePaletteSpec(style: AppThemeStyle): ThemePaletteSpec = when (styl
             mushafHighlight = MushafHighlightTealLight,
             goldAccent = AndalusCopperTertiary,
             isDark = false,
-            heroBanner = AndalusTealHeroPalette
+            heroBanner = AndalusTealHeroPalette,
+            quranHighlights = AndalusTealQuranHighlights
         ),
         previewBg = TealLightBackground,
         previewPrimary = AndalusTealPrimary,
@@ -360,7 +435,8 @@ fun resolveThemePaletteSpec(style: AppThemeStyle): ThemePaletteSpec = when (styl
             mushafHighlight = MushafHighlightBurgundyLight,
             goldAccent = MeccaGoldTertiary,
             isDark = false,
-            heroBanner = MeccaBurgundyHeroPalette
+            heroBanner = MeccaBurgundyHeroPalette,
+            quranHighlights = MeccaBurgundyQuranHighlights
         ),
         previewBg = BurgundyLightBackground,
         previewPrimary = MeccaBurgundyPrimary,
@@ -376,7 +452,8 @@ fun resolveThemePaletteSpec(style: AppThemeStyle): ThemePaletteSpec = when (styl
             mushafHighlight = MushafHighlightDark,
             goldAccent = EmeraldTertiary,
             isDark = true,
-            heroBanner = BlackEmeraldHeroPalette
+            heroBanner = BlackEmeraldHeroPalette,
+            quranHighlights = BlackEmeraldQuranHighlights
         ),
         previewBg = BlackBackground,
         previewPrimary = EmeraldPrimary,
@@ -392,7 +469,8 @@ fun resolveThemePaletteSpec(style: AppThemeStyle): ThemePaletteSpec = when (styl
             mushafHighlight = MushafHighlightNavyDark,
             goldAccent = NavyGoldPrimary,
             isDark = true,
-            heroBanner = RoyalNavyGoldHeroPalette
+            heroBanner = RoyalNavyGoldHeroPalette,
+            quranHighlights = RoyalNavyGoldQuranHighlights
         ),
         previewBg = NavyDarkBackground,
         previewPrimary = NavyGoldPrimary,
@@ -408,7 +486,8 @@ fun resolveThemePaletteSpec(style: AppThemeStyle): ThemePaletteSpec = when (styl
             mushafHighlight = MushafHighlightForestDark,
             goldAccent = ForestGoldTertiary,
             isDark = true,
-            heroBanner = HaramForestHeroPalette
+            heroBanner = HaramForestHeroPalette,
+            quranHighlights = HaramForestQuranHighlights
         ),
         previewBg = ForestDarkBackground,
         previewPrimary = ForestMintPrimary,

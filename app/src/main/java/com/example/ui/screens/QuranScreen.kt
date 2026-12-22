@@ -290,10 +290,11 @@ fun QuranScreen(
                     if (activeWirdSpan != null &&
                         currentPageNumber in activeWirdSpan.fromPage..activeWirdSpan.toPage
                     ) {
+                        val qhBanner = extendedColors.quranHighlights
                         Surface(
                             shape = CircleShape,
-                            color = extendedColors.goldAccent.copy(alpha = 0.16f),
-                            border = BorderStroke(0.8.dp, extendedColors.goldAccent.copy(alpha = 0.45f)),
+                            color = qhBanner.wirdEdgeBg,
+                            border = BorderStroke(0.8.dp, qhBanner.wirdEdgeAccent.copy(alpha = 0.55f)),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 10.dp, vertical = 2.dp)
@@ -310,7 +311,7 @@ fun QuranScreen(
                                     text = "ورد اليوم: ${activeWirdSpan.formattedRangeAr()}",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = qhBanner.wirdEdgeAccent,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
@@ -710,6 +711,9 @@ private fun QuranMinimalTopBar(
     val hizbQuarter = pageData?.hizbQuarter ?: 1
     val (hizb, rubLabel) = formatHizbAndRub(hizbQuarter)
     val fontScale = LocalDensity.current.fontScale
+    val extendedColors = LocalAlDanafColors.current
+    val playingAccent = extendedColors.quranHighlights.playingAccent
+    val playingOnAccent = if (extendedColors.isDark) extendedColors.mushafPaper else Color.White
 
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val isCramped = maxWidth < 360.dp || fontScale >= 1.3f
@@ -748,7 +752,7 @@ private fun QuranMinimalTopBar(
                         Surface(
                             shape = CircleShape,
                             color = if (isRecitationActive) {
-                                MaterialTheme.colorScheme.primary
+                                playingAccent
                             } else {
                                 MaterialTheme.colorScheme.surfaceContainer
                             },
@@ -763,9 +767,9 @@ private fun QuranMinimalTopBar(
                                     imageVector = Icons.Default.Headphones,
                                     contentDescription = if (isRecitationActive) "إيقاف التلاوة مؤقتاً" else "الاستماع للسورة مع تظليل الآيات",
                                     tint = if (isRecitationActive) {
-                                        MaterialTheme.colorScheme.onPrimary
+                                        playingOnAccent
                                     } else {
-                                        MaterialTheme.colorScheme.primary
+                                        playingAccent
                                     },
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -927,7 +931,7 @@ private fun QuranMinimalTopBar(
                     Surface(
                         shape = CircleShape,
                         color = if (isRecitationActive) {
-                            MaterialTheme.colorScheme.primary
+                            playingAccent
                         } else {
                             MaterialTheme.colorScheme.surfaceContainer
                         },
@@ -942,9 +946,9 @@ private fun QuranMinimalTopBar(
                                 imageVector = Icons.Default.Headphones,
                                 contentDescription = if (isRecitationActive) "إيقاف التلاوة مؤقتاً" else "الاستماع للسورة مع تظليل الآيات",
                                 tint = if (isRecitationActive) {
-                                    MaterialTheme.colorScheme.onPrimary
+                                    playingOnAccent
                                 } else {
-                                    MaterialTheme.colorScheme.primary
+                                    playingAccent
                                 },
                                 modifier = Modifier.size(20.dp)
                             )
@@ -1682,18 +1686,19 @@ private fun QcfWordGlyph(
         activeWirdSpan.isWirdStartAyah(word.surahId, word.ayahNumber) ||
             activeWirdSpan.isWirdEndAyah(word.surahId, word.ayahNumber)
         )
+    val qh = LocalAlDanafColors.current.quranHighlights
     val wordBgColor = when {
-        isPlayingAyah -> primaryColor.copy(alpha = 0.24f)
-        isBookmarked -> highlightColor
-        isWirdEdge -> goldAccent.copy(alpha = 0.22f)
-        isInWirdPage -> goldAccent.copy(alpha = 0.07f)
+        isPlayingAyah -> qh.playingBg
+        isBookmarked -> qh.bookmarkBg
+        isWirdEdge -> qh.wirdEdgeBg
+        isInWirdPage -> qh.wirdPageBg
         else -> Color.Transparent
     }
     val glyphColor = if (word.isVerseEnd) {
         when {
-            isPlayingAyah -> primaryColor
-            isBookmarked -> primaryColor
-            isWirdEdge -> goldAccent
+            isPlayingAyah -> qh.playingAccent
+            isBookmarked -> qh.bookmarkAccent
+            isWirdEdge -> qh.wirdEdgeAccent
             else -> frameColor
         }
     } else {
@@ -1858,7 +1863,8 @@ private fun MushafUthmanicFallbackBody(
             Spacer(modifier = Modifier.height(6.dp))
         }
 
-        val annotatedSegment = remember(segmentAyahs, bookmark, activeWirdSpan, activePlayingAyahKey, textColor, frameColor, highlightColor, goldAccent, primaryColor) {
+        val qh = LocalAlDanafColors.current.quranHighlights
+        val annotatedSegment = remember(segmentAyahs, bookmark, activeWirdSpan, activePlayingAyahKey, textColor, frameColor, qh) {
             buildAnnotatedString {
                 segmentAyahs.forEachIndexed { idx, ayah ->
                     val isPlayingAyah =
@@ -1872,11 +1878,17 @@ private fun MushafUthmanicFallbackBody(
                             activeWirdSpan.isWirdEndAyah(ayah.surahId, ayah.numberInSurah)
                         )
                     val ayahBg = when {
-                        isPlayingAyah -> primaryColor.copy(alpha = 0.24f)
-                        isBookmarked -> highlightColor
-                        isWirdEdge -> goldAccent.copy(alpha = 0.22f)
-                        isInWird -> goldAccent.copy(alpha = 0.08f)
+                        isPlayingAyah -> qh.playingBg
+                        isBookmarked -> qh.bookmarkBg
+                        isWirdEdge -> qh.wirdEdgeBg
+                        isInWird -> qh.wirdPageBg
                         else -> Color.Transparent
+                    }
+                    val endGlyphColor = when {
+                        isPlayingAyah -> qh.playingAccent
+                        isBookmarked -> qh.bookmarkAccent
+                        isWirdEdge -> qh.wirdEdgeAccent
+                        else -> frameColor
                     }
                     val tagValue = "${ayah.surahId}:${ayah.numberInSurah}"
                     pushStringAnnotation(tag = "AYAH", annotation = tagValue)
@@ -1895,7 +1907,7 @@ private fun MushafUthmanicFallbackBody(
                     }
                     withStyle(
                         SpanStyle(
-                            color = if (isPlayingAyah || isBookmarked) primaryColor else if (isWirdEdge) goldAccent else frameColor,
+                            color = endGlyphColor,
                             fontWeight = FontWeight.Bold,
                             background = ayahBg
                         )
@@ -2089,11 +2101,12 @@ private fun FatihaBasmalahAyahRow(
         activeWirdSpan.isWirdStartAyah(1, 1) ||
             activeWirdSpan.isWirdEndAyah(1, 1)
         )
+    val qh = LocalAlDanafColors.current.quranHighlights
     val wordBgColor = when {
-        isPlayingAyah -> primaryColor.copy(alpha = 0.24f)
-        isBookmarked -> highlightColor
-        isWirdEdge -> goldAccent.copy(alpha = 0.22f)
-        isInWirdPage -> goldAccent.copy(alpha = 0.07f)
+        isPlayingAyah -> qh.playingBg
+        isBookmarked -> qh.bookmarkBg
+        isWirdEdge -> qh.wirdEdgeBg
+        isInWirdPage -> qh.wirdPageBg
         else -> Color.Transparent
     }
     val gapDp = if (isLandscape) 6.dp else 4.dp
@@ -2386,27 +2399,32 @@ private fun AyatListPageView(
                 }
             }
 
+            val qh = extendedColors.quranHighlights
+            val onAccentText = if (extendedColors.isDark) extendedColors.mushafPaper else Color.White
+            val cardBgColor = when {
+                isPlayingAyah -> qh.playingBg
+                isBookmarked -> qh.bookmarkBg
+                isWirdStart || isWirdEnd -> qh.wirdEdgeBg
+                isInWird -> qh.wirdPageBg
+                else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
+            }
+            val cardBorderColor = when {
+                isPlayingAyah -> qh.playingAccent
+                isBookmarked -> qh.bookmarkAccent
+                isWirdStart || isWirdEnd -> qh.wirdEdgeAccent
+                isInWird -> qh.wirdEdgeAccent.copy(alpha = 0.45f)
+                else -> frameColor.copy(alpha = 0.28f)
+            }
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = when {
-                    isPlayingAyah -> primaryColor.copy(alpha = 0.16f)
-                    isBookmarked -> extendedColors.mushafHighlight
-                    isInWird -> extendedColors.goldAccent.copy(alpha = 0.10f)
-                    else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
-                },
+                color = cardBgColor,
                 border = BorderStroke(
                     width = when {
                         isPlayingAyah -> 2.dp
                         isBookmarked || isWirdStart || isWirdEnd -> 1.5.dp
                         else -> 0.8.dp
                     },
-                    color = when {
-                        isPlayingAyah -> primaryColor
-                        isBookmarked -> primaryColor
-                        isWirdStart || isWirdEnd -> extendedColors.goldAccent
-                        isInWird -> extendedColors.goldAccent.copy(alpha = 0.45f)
-                        else -> frameColor.copy(alpha = 0.28f)
-                    }
+                    color = cardBorderColor
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2425,19 +2443,23 @@ private fun AyatListPageView(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = primaryColor.copy(alpha = 0.14f)
+                                color = if (isPlayingAyah) {
+                                    qh.playingAccent.copy(alpha = 0.20f)
+                                } else {
+                                    primaryColor.copy(alpha = 0.14f)
+                                }
                             ) {
                                 Text(
                                     text = "آية ${ayah.numberInSurah.toArabicDigits()}",
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = primaryColor,
+                                    color = if (isPlayingAyah) qh.playingAccent else primaryColor,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                                 )
                             }
                             if (isWirdStart || isWirdEnd || isInWird) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = extendedColors.goldAccent.copy(alpha = 0.18f)
+                                    color = qh.wirdEdgeBg
                                 ) {
                                     Text(
                                         text = when {
@@ -2447,7 +2469,7 @@ private fun AyatListPageView(
                                         },
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = extendedColors.goldAccent,
+                                        color = qh.wirdEdgeAccent,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                     )
                                 }
@@ -2457,7 +2479,7 @@ private fun AyatListPageView(
                         Surface(
                             shape = CircleShape,
                             color = if (isBookmarked) {
-                                primaryColor
+                                qh.bookmarkAccent
                             } else {
                                 MaterialTheme.colorScheme.surfaceContainerHigh
                             },
@@ -2472,14 +2494,14 @@ private fun AyatListPageView(
                                 Icon(
                                     imageVector = if (isBookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
                                     contentDescription = "حفظ العلامة",
-                                    tint = if (isBookmarked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = if (isBookmarked) onAccentText else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = if (isBookmarked) "آخر قراءة" else "وضع علامة",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (isBookmarked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (isBookmarked) onAccentText else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -2579,7 +2601,12 @@ private fun AyatListPageView(
                                         }
                                     }
                                     if (verseEndWord != null) {
-                                        val endColor = if (isBookmarked) primaryColor else frameColor
+                                        val endColor = when {
+                                            isPlayingAyah -> qh.playingAccent
+                                            isBookmarked -> qh.bookmarkAccent
+                                            isWirdStart || isWirdEnd -> qh.wirdEdgeAccent
+                                            else -> frameColor
+                                        }
                                         if (qcfTypeface != null) {
                                             SoftwareQcfGlyphImage(
                                                 pageNumber = page.pageNumber,
@@ -2613,7 +2640,12 @@ private fun AyatListPageView(
                             ) {
                                 ayahQcfWords.forEach { word ->
                                     val glyphColor = if (word.isVerseEnd) {
-                                        if (isBookmarked) primaryColor else frameColor
+                                        when {
+                                            isPlayingAyah -> qh.playingAccent
+                                            isBookmarked -> qh.bookmarkAccent
+                                            isWirdStart || isWirdEnd -> qh.wirdEdgeAccent
+                                            else -> frameColor
+                                        }
                                     } else {
                                         textColor
                                     }
