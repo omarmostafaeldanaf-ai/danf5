@@ -85,6 +85,7 @@ import com.example.domain.QiblaSensorManager
 import com.example.radio.RadioController
 import com.example.radio.RadioPlaybackService
 import com.example.radio.RadioPlayerState
+import com.example.update.AppUpdateCheckWorker
 import com.example.widget.PrayerWidgetUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -394,6 +395,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+        AppUpdateCheckWorker.schedule(getApplication())
         viewModelScope.launch {
             delay(800L)
             checkForAppUpdates(manual = false)
@@ -413,13 +415,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (manual) {
             _appUpdateState.value = AppUpdateState.Checking
         }
+        val installedVersionName = appUpdateChecker.getInstalledVersionName()
         viewModelScope.launch {
             when (val result = appUpdateChecker.checkForUpdate()) {
                 is UpdateCheckResult.UpdateAvailable -> {
                     val info = result.info
                     _appUpdateState.value = AppUpdateState.Available(
                         info = info,
-                        currentVersionName = BuildConfig.VERSION_NAME
+                        currentVersionName = installedVersionName
                     )
                     val shouldShow = manual || info.forceUpdate || !appUpdateChecker.isVersionDismissed(info.versionCode)
                     if (shouldShow) {
@@ -428,7 +431,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 is UpdateCheckResult.UpToDate -> {
                     _appUpdateState.value = if (manual) {
-                        AppUpdateState.UpToDate(BuildConfig.VERSION_NAME)
+                        AppUpdateState.UpToDate(installedVersionName)
                     } else {
                         AppUpdateState.Idle
                     }

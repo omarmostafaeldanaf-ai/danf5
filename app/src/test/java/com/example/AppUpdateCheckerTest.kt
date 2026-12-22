@@ -77,4 +77,45 @@ class AppUpdateCheckerTest {
         assertFalse(isSafeHttpUrl("file:///sdcard/app.apk"))
         assertTrue(isSafeHttpUrl("https://eldanfapps.ai.studio/"))
     }
+
+    @Test
+    fun parsesGithubReleaseJsonWithSha256AndHasFallbackEndpoint() {
+        val ghJson = """
+            {
+              "packageName": "com.aistudio.aldanaf.qrmpzk",
+              "versionCode": 6,
+              "versionName": "1.1.6",
+              "downloadUrl": "https://eldanfapps.ai.studio/#app/com-eldanf-app-l77x",
+              "apkUrl": "https://github.com/omarmostafaeldanaf-ai/danf5/releases/download/v1.1.6/AlDanaf-release.apk",
+              "sha256": "abc123def456",
+              "releaseNotes": "تحديث تلقائي",
+              "forceUpdate": false,
+              "updatedAt": "2026-12-22"
+            }
+        """.trimIndent()
+
+        val parsed = AppUpdateChecker.parseUpdateJson(ghJson)
+        assertNotNull(parsed)
+        parsed!!
+        assertEquals(6, parsed.versionCode)
+        assertEquals("1.1.6", parsed.versionName)
+        assertEquals("abc123def456", parsed.sha256)
+        assertEquals(
+            "https://github.com/omarmostafaeldanaf-ai/danf5/releases/download/v1.1.6/AlDanaf-release.apk",
+            parsed.preferredUrl
+        )
+        assertEquals(AppUpdateChecker.GITHUB_VERSION_JSON_URL, AppUpdateChecker.DEFAULT_ENDPOINTS.first())
+        assertEquals(AppUpdateChecker.WEBSITE_VERSION_JSON_URL, AppUpdateChecker.DEFAULT_ENDPOINTS.last())
+    }
+
+    @Test
+    fun tracksNotifiedVersionOncePerRelease() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val checker = AppUpdateChecker(context)
+        assertFalse(checker.hasNotifiedVersion(6))
+        checker.markNotifiedVersion(6)
+        assertTrue(checker.hasNotifiedVersion(6))
+        assertTrue(checker.hasNotifiedVersion(5))
+        assertFalse(checker.hasNotifiedVersion(7))
+    }
 }

@@ -3,6 +3,8 @@ package com.example.data.local
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import androidx.core.content.pm.PackageInfoCompat
 import com.example.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -20,7 +22,8 @@ data class AppUpdateInfo(
     val apkUrl: String,
     val releaseNotes: String,
     val forceUpdate: Boolean,
-    val updatedAt: String
+    val updatedAt: String,
+    val sha256: String = ""
 ) {
     /**
      * Prefers direct APK URL when valid, otherwise falls back to the website download page.
@@ -59,12 +62,48 @@ class AppUpdateChecker(private val context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(5, TimeUnit.SECONDS)
-        .callTimeout(7, TimeUnit.SECONDS)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
+        .callTimeout(9, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
+
+    /**
+     * Reads the real installed versionCode from Android PackageManager, falling back to BuildConfig.
+     */
+    fun getInstalledVersionCode(): Int {
+        return runCatching {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(
+                    context.packageName,
+                    android.content.pm.PackageManager.PackageInfoFlags.of(0)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, 0)
+            }
+            PackageInfoCompat.getLongVersionCode(info).toInt()
+        }.getOrElse { BuildConfig.VERSION_CODE }
+    }
+
+    /**
+     * Reads the real installed versionName from Android PackageManager, falling back to BuildConfig.
+     */
+    fun getInstalledVersionName(): String {
+        return runCatching {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(
+                    context.packageName,
+                    android.content.pm.PackageManager.PackageInfoFlags.of(0)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, 0)
+            }
+            info.versionName?.takeIf { it.isNotBlank() } ?: BuildConfig.VERSION_NAME
+        }.getOrElse { BuildConfig.VERSION_NAME }
+    }
 
     fun shouldAutoCheck(nowMillis: Long = System.currentTimeMillis()): Boolean {
         val lastCheck = prefs.getLong(KEY_LAST_CHECK_AT_MS, 0L)
@@ -79,49 +118,66 @@ class AppUpdateChecker(private val context: Context) {
         prefs.edit().putInt(KEY_DISMISSED_VERSION_CODE, versionCode).apply()
     }
 
+    fun hasNotifiedVersion(versionCode: Int): Boolean {
+        return prefs.getInt(KEY_NOTIFIED_VERSION_CODE, -1) >= versionCode
+    }
+
+    fun markNotifiedVersion(versionCode: Int) {
+        prefs.edit().putInt(KEY_NOTIFIED_VERSION_CODE, versionCode).apply()
+    }
+
     suspend fun checkForUpdate(
-        currentVersionCode: Int = BuildConfig.VERSION_CODE,
-        expectedPackageName: String = BuildConfig.APPLICATION_ID,
-        endpointUrl: String = VERSION_JSON_URL
+        currentVersionCode: Int = getInstalledVersionCode(),
+        expectedPackageName: String = context.packageName.ifBlank { BuildConfig.APPLICATION_ID },
+        endpointUrls: List<String> = DEFAULT_ENDPOINTS
     ): UpdateCheckResult = withContext(Dispatchers.IO) {
-        val separator = if (endpointUrl.contains("?")) "&" else "?"
-        // Cache-busting query bypasses immutable CDN headers so new releases appear immediately.
-        val requestUrl = "$endpointUrl${separator}t=${System.currentTimeMillis()}"
+        var lastFailure: UpdateCheckResult.Failed? = null
 
-        val result = runCatching {
-            val request = Request.Builder()
-                .url(requestUrl)
-                .cacheControl(CacheControl.FORCE_NETWORK)
-                .header("Cache-Control", "no-cache, no-store, must-revalidate")
-                .header("Pragma", "no-cache")
-                .header("Accept", "application/json")
-                .build()
+        for (endpointUrl in endpointUrls.distinct()) {
+            val separator = if (endpointUrl.contains("?")) "&" else "?"
+            // Cache-busting query bypasses immutable CDN headers so new releases appear immediately.
+            val requestUrl = "$endpointUrl${separator}t=${System.currentTimeMillis()}"
 
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    return@use UpdateCheckResult.Failed("تعذر التحقق من التحديثات حالياً (${response.code})")
+            val attempt = runCatching {
+                val request = Request.Builder()
+                    .url(requestUrl)
+                    .cacheControl(CacheControl.FORCE_NETWORK)
+                    .header("Cache-Control", "no-cache, no-store, must-revalidate")
+                    .header("Pragma", "no-cache")
+                    .header("Accept", "application/json")
+                    .build()
+
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        return@use UpdateCheckResult.Failed("تعذر التحقق من التحديثات حالياً (${response.code})")
+                    }
+                    val body = response.body?.string().orEmpty()
+                    val parsed = parseUpdateJson(body)
+                        ?: return@use UpdateCheckResult.Failed("تعذر قراءة بيانات التحديث")
+
+                    if (parsed.packageName.isNotBlank() && parsed.packageName != expectedPackageName) {
+                        return@use UpdateCheckResult.UpToDate
+                    }
+
+                    prefs.edit().putLong(KEY_LAST_CHECK_AT_MS, System.currentTimeMillis()).apply()
+
+                    if (parsed.versionCode > currentVersionCode && isSafeHttpUrl(parsed.preferredUrl)) {
+                        UpdateCheckResult.UpdateAvailable(parsed)
+                    } else {
+                        UpdateCheckResult.UpToDate
+                    }
                 }
-                val body = response.body?.string().orEmpty()
-                val parsed = parseUpdateJson(body)
-                    ?: return@use UpdateCheckResult.Failed("تعذر قراءة بيانات التحديث من الموقع")
+            }.getOrElse {
+                UpdateCheckResult.Failed("لا يوجد اتصال بالإنترنت حالياً — التطبيق يعمل أوفلاين بشكل طبيعي")
+            }
 
-                if (parsed.packageName.isNotBlank() && parsed.packageName != expectedPackageName) {
-                    return@use UpdateCheckResult.UpToDate
-                }
-
-                prefs.edit().putLong(KEY_LAST_CHECK_AT_MS, System.currentTimeMillis()).apply()
-
-                if (parsed.versionCode > currentVersionCode && isSafeHttpUrl(parsed.preferredUrl)) {
-                    UpdateCheckResult.UpdateAvailable(parsed)
-                } else {
-                    UpdateCheckResult.UpToDate
-                }
+            when (attempt) {
+                is UpdateCheckResult.UpdateAvailable, UpdateCheckResult.UpToDate -> return@withContext attempt
+                is UpdateCheckResult.Failed -> lastFailure = attempt
             }
         }
 
-        result.getOrElse {
-            UpdateCheckResult.Failed("لا يوجد اتصال بالإنترنت حالياً — التطبيق يعمل أوفلاين بشكل طبيعي")
-        }
+        lastFailure ?: UpdateCheckResult.Failed("تعذر التحقق من التحديثات حالياً")
     }
 
     fun openDownloadUrl(url: String): Boolean {
@@ -137,10 +193,21 @@ class AppUpdateChecker(private val context: Context) {
     }
 
     companion object {
-        const val VERSION_JSON_URL = "https://eldanfapps.ai.studio/apps/com.aistudio.aldanaf.qrmpzk/version.json"
+        const val GITHUB_VERSION_JSON_URL =
+            "https://github.com/omarmostafaeldanaf-ai/danf5/releases/latest/download/version.json"
+        const val WEBSITE_VERSION_JSON_URL =
+            "https://eldanfapps.ai.studio/apps/com.aistudio.aldanaf.qrmpzk/version.json"
+        const val VERSION_JSON_URL = GITHUB_VERSION_JSON_URL
+
+        val DEFAULT_ENDPOINTS = listOf(
+            GITHUB_VERSION_JSON_URL,
+            WEBSITE_VERSION_JSON_URL
+        )
+
         private const val PREFS_NAME = "app_update_prefs"
         private const val KEY_LAST_CHECK_AT_MS = "last_check_at_ms"
         private const val KEY_DISMISSED_VERSION_CODE = "dismissed_version_code"
+        private const val KEY_NOTIFIED_VERSION_CODE = "notified_version_code"
         private const val AUTO_CHECK_INTERVAL_MS = 12L * 60L * 60L * 1000L
 
         internal fun parseUpdateJson(rawJson: String): AppUpdateInfo? {
@@ -163,7 +230,8 @@ class AppUpdateChecker(private val context: Context) {
                     apkUrl = if (isSafeHttpUrl(apkUrl)) apkUrl else "",
                     releaseNotes = obj.optString("releaseNotes", "").trim(),
                     forceUpdate = obj.optBoolean("forceUpdate", false),
-                    updatedAt = obj.optString("updatedAt", "").trim()
+                    updatedAt = obj.optString("updatedAt", "").trim(),
+                    sha256 = obj.optString("sha256", "").trim()
                 )
             }.getOrNull()
         }

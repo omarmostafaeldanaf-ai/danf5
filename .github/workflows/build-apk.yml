@@ -169,54 +169,101 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk dist/AlDanaf-debug.apk
 
       - name: Build Release APK (automatic on push to main/master, tags, or manual release)
+        id: build_release
         if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))) || (github.event_name == 'workflow_dispatch' && (inputs.build_type == 'release' || inputs.build_type == 'both')) }}
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REF_NAME_ENV: ${{ github.ref_name }}
+          GITHUB_REF_ENV: ${{ github.ref }}
+          GITHUB_REPO_ENV: ${{ github.repository }}
+          GITHUB_RUN_NUMBER_ENV: ${{ github.run_number }}
         run: |
           mkdir -p dist
-          VERSION_JSON_URL="https://eldanfapps.ai.studio/apps/com.aistudio.aldanaf.qrmpzk/version.json"
-          VERSION_ARGS="$(python3 - "$VERSION_JSON_URL" <<'PY'
-          import json, re, sys, urllib.request
+          VERSION_META="$(python3 - <<'PY'
+          import json, os, re, sys, time, urllib.request
 
-          gradle_code = 5
-          gradle_name = "1.1"
-          try:
-              with open("app/build.gradle.kts", "r", encoding="utf-8") as f:
-                  text = f.read()
-              m_code = re.search(r"versionCode\s*=\s*.*?(\d+)\s*$", text, re.MULTILINE)
-              m_name = re.search(r'versionName\s*=\s*.*?"([^"]+)"\s*$', text, re.MULTILINE)
-              if m_code:
-                  gradle_code = int(m_code.group(1))
-              if m_name:
-                  gradle_name = m_name.group(1).strip()
-          except Exception as exc:
-              print(f"Warning: could not parse app/build.gradle.kts: {exc}", file=sys.stderr)
+          repo = os.environ.get("GITHUB_REPO_ENV", "").strip()
+          gh_token = os.environ.get("GH_TOKEN", "").strip()
+          ref = os.environ.get("GITHUB_REF_ENV", "").strip()
+          ref_name = os.environ.get("GITHUB_REF_NAME_ENV", "").strip()
 
-          final_code = gradle_code
-          final_name = gradle_name
-          try:
-              req = urllib.request.Request(sys.argv[1], headers={"User-Agent": "AlDanafCI/1.0"})
+          def read_gradle_defaults():
+              code = 5
+              name = "1.1"
+              try:
+                  with open("app/build.gradle.kts", "r", encoding="utf-8") as f:
+                      text = f.read()
+                  m_code = re.search(r"versionCode\s*=\s*.*?(\d+)\s*$", text, re.MULTILINE)
+                  m_name = re.search(r'versionName\s*=\s*.*?"([^"]+)"\s*$', text, re.MULTILINE)
+                  if m_code:
+                      code = int(m_code.group(1))
+                  if m_name:
+                      name = m_name.group(1).strip()
+              except Exception as exc:
+                  print(f"Warning: could not parse app/build.gradle.kts: {exc}", file=sys.stderr)
+              return code, name
+
+          def fetch_json(url, auth=False):
+              sep = "&" if "?" in url else "?"
+              headers = {"User-Agent": "AlDanafCI/2.0", "Accept": "application/json"}
+              if auth and gh_token:
+                  headers["Authorization"] = f"Bearer {gh_token}"
+              req = urllib.request.Request(f"{url}{sep}t={int(time.time())}", headers=headers)
               with urllib.request.urlopen(req, timeout=15) as resp:
-                  payload = json.loads(resp.read().decode("utf-8"))
-              remote_code = int(payload.get("versionCode") or 0)
-              remote_name = str(payload.get("versionName") or "").strip()
-              if remote_code > final_code:
-                  final_code = remote_code
-                  if remote_name:
-                      final_name = remote_name
-              elif remote_code == final_code and remote_name:
-                  final_name = remote_name
-              print(f"Remote version.json -> code={remote_code}, name={remote_name}; using code={final_code}, name={final_name}", file=sys.stderr)
-          except Exception as exc:
-              print(f"Warning: could not fetch remote version.json ({exc}); falling back to Gradle version code={final_code}, name={final_name}", file=sys.stderr)
+                  return json.loads(resp.read().decode("utf-8").lstrip("\ufeff"))
 
-          print(f"-PappVersionCode={final_code} -PappVersionName={final_name}")
+          gradle_code, gradle_name = read_gradle_defaults()
+          latest_gh_code = 0
+
+          if repo:
+              try:
+                  gh_payload = fetch_json(
+                      f"https://github.com/{repo}/releases/latest/download/version.json",
+                      auth=False
+                  )
+                  latest_gh_code = int(gh_payload.get("versionCode") or 0)
+                  print(f"GitHub latest version.json -> code={latest_gh_code}, name={gh_payload.get('versionName')}", file=sys.stderr)
+              except Exception as exc:
+                  print(f"Info: no published GitHub version.json yet ({exc})", file=sys.stderr)
+
+          site_code = 0
+          try:
+              site_payload = fetch_json("https://eldanfapps.ai.studio/apps/com.aistudio.aldanaf.qrmpzk/version.json")
+              site_code = int(site_payload.get("versionCode") or 0)
+              print(f"Website version.json -> code={site_code}, name={site_payload.get('versionName')}", file=sys.stderr)
+          except Exception as exc:
+              print(f"Info: could not fetch website version.json ({exc})", file=sys.stderr)
+
+          prev_max_code = max(gradle_code, latest_gh_code, site_code)
+          final_code = prev_max_code + 1
+
+          # Base major.minor from Gradle (e.g. "1.1" -> "1.1")
+          parts = gradle_name.split(".")
+          base_major_minor = ".".join(parts[:2]) if len(parts) >= 2 else gradle_name
+
+          if ref.startswith("refs/tags/v") and ref_name:
+              final_name = ref_name[1:] if ref_name.startswith("v") else ref_name
+              release_tag = ref_name
+          else:
+              final_name = f"{base_major_minor}.{final_code}"
+              release_tag = f"v{final_name}"
+
+          print(f"PREV_MAX_CODE={prev_max_code}|LATEST_GH_CODE={latest_gh_code}|FINAL_CODE={final_code}|FINAL_NAME={final_name}|RELEASE_TAG={release_tag}")
           PY
           )"
-          echo "Resolved release version flags: ${VERSION_ARGS}"
+          echo "Resolved release metadata: ${VERSION_META}"
 
+          LATEST_GH_CODE="$(printf '%s' "$VERSION_META" | sed -n 's/.*LATEST_GH_CODE=\([^|]*\).*/\1/p')"
+          FINAL_CODE="$(printf '%s' "$VERSION_META" | sed -n 's/.*FINAL_CODE=\([^|]*\).*/\1/p')"
+          FINAL_NAME="$(printf '%s' "$VERSION_META" | sed -n 's/.*FINAL_NAME=\([^|]*\).*/\1/p')"
+          RELEASE_TAG="$(printf '%s' "$VERSION_META" | sed -n 's/.*RELEASE_TAG=\([^|]*\).*/\1/p')"
+          VERSION_ARGS="-PappVersionCode=${FINAL_CODE} -PappVersionName=${FINAL_NAME}"
+          echo "Resolved release version flags: ${VERSION_ARGS} (tag: ${RELEASE_TAG})"
+
+          USED_REAL_KEYSTORE=false
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ]; then
             printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > my-upload-key.jks
             export KEYSTORE_PATH="${PWD}/my-upload-key.jks"
@@ -330,8 +377,9 @@ jobs:
               ./gradlew :app:assembleRelease $VERSION_ARGS --init-script /tmp/sign_diag.init.gradle --no-daemon --console=plain
             rm -f /tmp/sign_diag.init.gradle
             cp app/build/outputs/apk/release/app-release.apk dist/AlDanaf-release.apk
+            USED_REAL_KEYSTORE=true
           elif [ "${{ inputs.build_type }}" = "release" ] || [ "${{ inputs.build_type }}" = "both" ]; then
-            echo "Release signing secrets not configured; generating CI upload keystore for signed release APK."
+            echo "Release signing secrets not configured; generating CI upload keystore for signed release APK (will NOT auto-publish public update)."
             export STORE_PASSWORD="${STORE_PASSWORD:-aldanaf_release_pass}"
             export KEY_PASSWORD="${KEY_PASSWORD:-aldanaf_release_pass}"
             export KEYSTORE_PATH="${PWD}/my-upload-key.jks"
@@ -345,6 +393,80 @@ jobs:
             echo "Skipping Release APK because KEYSTORE_BASE64 / STORE_PASSWORD secrets are not set."
           fi
 
+          if [ -f dist/AlDanaf-release.apk ]; then
+            APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1 || true)"
+            AAPT2="$(find "${ANDROID_HOME}/build-tools" -name aapt2 -type f 2>/dev/null | sort -V | tail -n 1 || true)"
+            if [ -z "$APKSIGNER" ] || [ -z "$AAPT2" ]; then
+              echo "::error::Could not locate apksigner/aapt2 under ${ANDROID_HOME}/build-tools"
+              exit 1
+            fi
+
+            echo "Verifying APK signature with apksigner..."
+            SIGN_INFO="$("$APKSIGNER" verify --print-certs dist/AlDanaf-release.apk)"
+            echo "$SIGN_INFO"
+
+            BADGING="$("$AAPT2" dump badging dist/AlDanaf-release.apk | head -n 1)"
+            echo "APK badging: ${BADGING}"
+            APK_SHA256="$(sha256sum dist/AlDanaf-release.apk | awk '{print $1}')"
+            COMMIT_NOTES="$(git log -1 --pretty=%s 2>/dev/null | head -c 240 || echo 'تحديث جديد للتطبيق')"
+
+            APK_META="$(python3 - "$BADGING" "$LATEST_GH_CODE" "$RELEASE_TAG" "$GITHUB_REPO_ENV" "$APK_SHA256" "$COMMIT_NOTES" "$USED_REAL_KEYSTORE" <<'PY'
+          import datetime, json, re, sys
+
+          badging, latest_gh_code_s, release_tag, repo, apk_sha256, notes, used_real = sys.argv[1:8]
+          m_pkg = re.search(r"name='([^']+)'", badging)
+          m_code = re.search(r"versionCode='(\d+)'", badging)
+          m_name = re.search(r"versionName='([^']+)'", badging)
+          if not (m_pkg and m_code and m_name):
+              print(f"ERROR: Could not parse APK badging: {badging}", file=sys.stderr)
+              raise SystemExit(1)
+
+          pkg = m_pkg.group(1)
+          code = int(m_code.group(1))
+          name = m_name.group(1)
+          latest_gh_code = int(latest_gh_code_s or "0")
+
+          if used_real == "true" and code <= latest_gh_code:
+              print(f"ERROR: Safety gate failed! Built APK versionCode={code} is not greater than latest published={latest_gh_code}.", file=sys.stderr)
+              raise SystemExit(1)
+
+          apk_url = f"https://github.com/{repo}/releases/download/{release_tag}/AlDanaf-release.apk" if repo else ""
+          payload = {
+              "packageName": pkg,
+              "versionCode": code,
+              "versionName": name,
+              "downloadUrl": "https://eldanfapps.ai.studio/#app/com-eldanf-app-l77x",
+              "apkUrl": apk_url,
+              "sha256": apk_sha256,
+              "releaseNotes": notes.strip() or f"إصدار جديد {name}",
+              "forceUpdate": False,
+              "updatedAt": datetime.date.today().isoformat()
+          }
+          with open("dist/version.json", "w", encoding="utf-8") as f:
+              json.dump(payload, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+
+          print(f"Generated dist/version.json: code={code}, name={name}, sha256={apk_sha256[:12]}...", file=sys.stderr)
+          print(f"{pkg}|{code}|{name}|{apk_sha256}")
+          PY
+          )"
+            APK_CODE="$(printf '%s' "$APK_META" | cut -d'|' -f2)"
+            APK_NAME="$(printf '%s' "$APK_META" | cut -d'|' -f3)"
+            APK_SHA="$(printf '%s' "$APK_META" | cut -d'|' -f4)"
+
+            echo "apk_version_code=${APK_CODE}" >> "$GITHUB_OUTPUT"
+            echo "apk_version_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+            echo "apk_sha256=${APK_SHA}" >> "$GITHUB_OUTPUT"
+            echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+            if [ "$USED_REAL_KEYSTORE" = "true" ]; then
+              echo "publish_release=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "publish_release=false" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "publish_release=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Upload Debug APK artifact
         if: ${{ hashFiles('dist/AlDanaf-debug.apk') != '' }}
         uses: actions/upload-artifact@v4
@@ -353,19 +475,26 @@ jobs:
           path: dist/AlDanaf-debug.apk
           retention-days: 30
 
-      - name: Upload Release APK artifact
+      - name: Upload Release APK & version.json artifacts
         if: ${{ hashFiles('dist/AlDanaf-release.apk') != '' }}
         uses: actions/upload-artifact@v4
         with:
           name: AlDanaf-release-apk
-          path: dist/AlDanaf-release.apk
+          path: |
+            dist/AlDanaf-release.apk
+            dist/version.json
           retention-days: 30
 
-      - name: Publish GitHub Release on tag push
-        if: ${{ startsWith(github.ref, 'refs/tags/v') && hashFiles('dist/*.apk') != '' }}
+      - name: Publish GitHub Release (APK + verified version.json)
+        if: ${{ steps.build_release.outputs.publish_release == 'true' && hashFiles('dist/AlDanaf-release.apk') != '' && hashFiles('dist/version.json') != '' }}
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.apk
+          tag_name: ${{ steps.build_release.outputs.release_tag }}
+          name: "AlDanaf v${{ steps.build_release.outputs.apk_version_name }} (بناء ${{ steps.build_release.outputs.apk_version_code }})"
+          files: |
+            dist/AlDanaf-release.apk
+            dist/version.json
+          make_latest: "true"
           generate_release_notes: true
 
       - name: Write build summary
@@ -378,7 +507,14 @@ jobs:
             fi
             if [ -f dist/AlDanaf-release.apk ]; then
               echo "- ✅ **Release APK**: \`AlDanaf-release.apk\`"
+              echo "- 🏷️ **الإصدار الفعلي داخل الـ APK**: \`${{ steps.build_release.outputs.apk_version_name }}\` (build \`${{ steps.build_release.outputs.apk_version_code }}\`)"
+              echo "- 🔒 **SHA-256**: \`${{ steps.build_release.outputs.apk_sha256 }}\`"
+            fi
+            if [ "${{ steps.build_release.outputs.publish_release }}" = "true" ]; then
+              echo "- 🚀 **GitHub Release**: تم نشر \`${{ steps.build_release.outputs.release_tag }}\` مع ملف \`version.json\` تلقائياً."
+            elif [ -f dist/AlDanaf-release.apk ]; then
+              echo "- ⚠️ **لم يتم النشر التلقائي**: مفتاح التوقيع الرسمي غير مضبوط في Secrets."
             fi
             echo ""
-            echo "قم بتحميل الملف من قسم **Artifacts** بالأسفل."
+            echo "قم بتحميل الملف من قسم **Artifacts** أو **Releases** بالأسفل."
           } >> "$GITHUB_STEP_SUMMARY"
