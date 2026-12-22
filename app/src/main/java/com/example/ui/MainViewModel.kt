@@ -24,6 +24,9 @@ import com.example.audio.ExoPlayerHelper
 import android.net.Uri
 import com.example.data.local.AppUpdateChecker
 import com.example.data.local.AppUpdateState
+import com.example.data.local.AyahTimingRepository
+import com.example.data.local.AyahTimingSegment
+import com.example.data.local.FullMushafBatchState
 import com.example.data.local.HadithRepository
 import com.example.data.local.UpdateCheckResult
 import com.example.data.local.HadithSearchState
@@ -130,6 +133,21 @@ data class OfflineSurahPlaybackState(
     val errorMessage: String? = null
 )
 
+data class RecitationPlayerUiState(
+    val isActive: Boolean = false,
+    val reciter: OfflineReciter = OFFLINE_RECITERS.first(),
+    val surahId: Int = 1,
+    val surahName: String = "",
+    val currentAyahNumber: Int = 1,
+    val currentPageNumber: Int = 1,
+    val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false,
+    val isOfflineFile: Boolean = false,
+    val errorMessage: String? = null,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L
+)
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val settingsRepo = SettingsRepository(application)
@@ -139,7 +157,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var fontDownloadJob: Job? = null
     private val tafsirRepo = TafsirRepository(application)
     private val hadithRepo = HadithRepository(application)
-    val offlineRecitationRepo = OfflineRecitationRepository(application)
+    val ayahTimingRepo = AyahTimingRepository(application)
+    val offlineRecitationRepo = OfflineRecitationRepository(application, ayahTimingRepo)
     private val radioStationRepo = RadioStationRepository()
     private val locationTracker = LocationTracker(application)
     private val qiblaSensorManager = QiblaSensorManager(application)
@@ -205,7 +224,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var previewFallbackPlayer: MediaPlayer? = null
     private var previewWatchdogJob: Job? = null
     private var ayahExoPlayer: ExoPlayer? = null
+    private var ayahClipMonitorJob: Job? = null
     private var offlineSurahExoPlayer: ExoPlayer? = null
+    private var recitationExoPlayer: ExoPlayer? = null
+    private var recitationPollJob: Job? = null
+    private var recitationTimingsJob: Job? = null
+    @Volatile
+    private var currentRecitationTimings: List<AyahTimingSegment> = emptyList()
     private var tafsirLoadJob: Job? = null
     private var hadithSearchJob: Job? = null
 
@@ -215,7 +240,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _offlinePlaybackState = MutableStateFlow(OfflineSurahPlaybackState())
     val offlinePlaybackState: StateFlow<OfflineSurahPlaybackState> = _offlinePlaybackState.asStateFlow()
 
+    private val _recitationPlayerState = MutableStateFlow(RecitationPlayerUiState())
+    val recitationPlayerState: StateFlow<RecitationPlayerUiState> = _recitationPlayerState.asStateFlow()
+
     val downloadStatuses: StateFlow<Map<String, SurahDownloadStatus>> = offlineRecitationRepo.statuses
+    val fullMushafBatchState: StateFlow<FullMushafBatchState> = offlineRecitationRepo.batchState
 
     val settings: StateFlow<AppSettings> = settingsRepo.settingsFlow.stateIn(
         scope = viewModelScope,
@@ -351,6 +380,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 SettingsRepository.syncSelectedSheikhId(getApplication(), s.selectedSheikhId)
                 AdhanAlarmScheduler.scheduleNextPrayerAlarm(getApplication(), s)
                 PrayerWidgetUpdater.updateAllWidgets(getApplication())
+            }
+        }
+        viewModelScope.launch {
+            selectedOfflineReciterId.collect { recId ->
+                val matched = AYAH_RECITERS.firstOrNull { it.id == recId } ?: AYAH_RECITERS.first()
+                if (_selectedAyahReciter.value.id != matched.id) {
+                    _selectedAyahReciter.value = matched
+                }
+                val offlineRec = OFFLINE_RECITERS.firstOrNull { it.id == recId } ?: OFFLINE_RECITERS.first()
+                if (!_recitationPlayerState.value.isActive && _recitationPlayerState.value.reciter.id != offlineRec.id) {
+                    _recitationPlayerState.value = _recitationPlayerState.value.copy(reciter = offlineRec)
+                }
             }
         }
         viewModelScope.launch {
@@ -1070,6 +1111,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectAyahReciter(reciter: AyahReciter, activeAyah: Ayah?) {
         _selectedAyahReciter.value = reciter
+        viewModelScope.launch { settingsRepo.setSelectedOfflineReciter(reciter.id) }
         val currentlyActive = _ayahAudioUiState.value
         if (activeAyah != null &&
             currentlyActive.activeAyahGlobalNumber == activeAyah.globalNumber &&
@@ -1090,10 +1132,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun playSingleAyah(ayah: Ayah, reciter: AyahReciter) {
         stopSingleAyahAudio()
+        stopQuranRecitation()
+        stopOfflineSurahPlayback()
         stopSheikhPreview()
         val radioState = RadioController.state.value
         if (radioState.isPlaying || radioState.isBuffering) {
             runCatching { RadioPlaybackService.stopRadio(getApplication()) }
+        }
+
+        val perAyahUrls = listOfNotNull(
+            reciter.buildPrimaryUrl(ayah.surahId, ayah.numberInSurah),
+            reciter.buildBackupUrl(ayah.globalNumber)
+        ).distinct()
+
+        // If this reciter lacks per-ayah EveryAyah clips (e.g. Hatem Waer / Hassan Saleh)
+        // OR the surah is already downloaded offline, play the exact ayah range via MP3Quran timing.
+        val localFile = offlineRecitationRepo.getDownloadedFile(reciter.id, ayah.surahId)
+        if (perAyahUrls.isEmpty() || localFile != null) {
+            playSingleAyahFromSurahTiming(ayah, reciter, localFile)
+            return
         }
 
         if (!isNetworkConnected(getApplication())) {
@@ -1103,11 +1160,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
             return
         }
-
-        val urls = listOf(
-            reciter.buildPrimaryUrl(ayah.surahId, ayah.numberInSurah),
-            reciter.buildBackupUrl(ayah.globalNumber)
-        ).distinct()
 
         _ayahAudioUiState.value = AyahAudioUiState(
             activeAyahGlobalNumber = ayah.globalNumber,
@@ -1152,27 +1204,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
                 override fun onPlayerError(error: PlaybackException) {
                     urlIndex++
-                    if (urlIndex < urls.size) {
+                    if (urlIndex < perAyahUrls.size) {
                         runCatching {
-                            player.setMediaItem(MediaItem.fromUri(urls[urlIndex]))
+                            player.setMediaItem(MediaItem.fromUri(perAyahUrls[urlIndex]))
                             player.prepare()
                             player.playWhenReady = true
                         }.onFailure {
-                            _ayahAudioUiState.value = AyahAudioUiState(
-                                activeAyahGlobalNumber = ayah.globalNumber,
-                                errorMessage = "تعذر تشغيل صوت الآية حالياً، جرب قارئاً آخر"
-                            )
+                            playSingleAyahFromSurahTiming(ayah, reciter, localFile)
                         }
                     } else {
-                        _ayahAudioUiState.value = AyahAudioUiState(
-                            activeAyahGlobalNumber = ayah.globalNumber,
-                            errorMessage = "تعذر تشغيل صوت الآية حالياً"
-                        )
+                        playSingleAyahFromSurahTiming(ayah, reciter, localFile)
                     }
                 }
             })
 
-            player.setMediaItem(MediaItem.fromUri(urls.first()))
+            player.setMediaItem(MediaItem.fromUri(perAyahUrls.first()))
             player.prepare()
             player.playWhenReady = true
             true
@@ -1186,7 +1232,112 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun playSingleAyahFromSurahTiming(ayah: Ayah, reciter: AyahReciter, localFile: java.io.File?) {
+        val uri = when {
+            localFile != null -> Uri.fromFile(localFile)
+            else -> {
+                if (!isNetworkConnected(getApplication())) {
+                    _ayahAudioUiState.value = AyahAudioUiState(
+                        activeAyahGlobalNumber = ayah.globalNumber,
+                        errorMessage = "قم بتحميل السورة أولاً أو اتصل بالإنترنت لسماع الآية"
+                    )
+                    return
+                }
+                val streamUrl = reciter.buildSurahStreamUrl(ayah.surahId) ?: run {
+                    _ayahAudioUiState.value = AyahAudioUiState(
+                        activeAyahGlobalNumber = ayah.globalNumber,
+                        errorMessage = "تعذر تشغيل صوت الآية لهذا القارئ حالياً"
+                    )
+                    return
+                }
+                Uri.parse(streamUrl)
+            }
+        }
+
+        _ayahAudioUiState.value = AyahAudioUiState(
+            activeAyahGlobalNumber = ayah.globalNumber,
+            isBuffering = true,
+            isPlaying = false
+        )
+
+        ayahClipMonitorJob?.cancel()
+        ayahClipMonitorJob = viewModelScope.launch {
+            val timings = ayahTimingRepo.getSurahTimings(reciter.mp3QuranReadId, ayah.surahId)
+            val seg = AyahTimingRepository.findSegmentForAyah(timings, ayah.numberInSurah)
+            if (seg == null) {
+                _ayahAudioUiState.value = AyahAudioUiState(
+                    activeAyahGlobalNumber = ayah.globalNumber,
+                    errorMessage = "تعذر تحديد توقيت هذه الآية، جرب التشغيل المستمر للسورة"
+                )
+                return@launch
+            }
+
+            runCatching {
+                ayahExoPlayer?.release()
+                val player = ExoPlayerHelper.buildAudioPlayer(
+                    context = getApplication(),
+                    usage = C.USAGE_MEDIA,
+                    handleAudioFocus = true
+                )
+                ayahExoPlayer = player
+                player.addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        when (playbackState) {
+                            Player.STATE_BUFFERING -> {
+                                _ayahAudioUiState.value = _ayahAudioUiState.value.copy(isBuffering = true)
+                            }
+                            Player.STATE_READY -> {
+                                _ayahAudioUiState.value = _ayahAudioUiState.value.copy(
+                                    isBuffering = false,
+                                    isPlaying = true,
+                                    errorMessage = null
+                                )
+                            }
+                            Player.STATE_ENDED -> stopSingleAyahAudio()
+                            Player.STATE_IDLE -> Unit
+                        }
+                    }
+
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        if (_ayahAudioUiState.value.activeAyahGlobalNumber == ayah.globalNumber) {
+                            _ayahAudioUiState.value = _ayahAudioUiState.value.copy(
+                                isPlaying = isPlaying,
+                                isBuffering = if (isPlaying) false else _ayahAudioUiState.value.isBuffering
+                            )
+                        }
+                    }
+
+                    override fun onPlayerError(error: PlaybackException) {
+                        _ayahAudioUiState.value = AyahAudioUiState(
+                            activeAyahGlobalNumber = ayah.globalNumber,
+                            errorMessage = "تعذر تشغيل صوت الآية حالياً"
+                        )
+                    }
+                })
+                player.setMediaItem(MediaItem.fromUri(uri))
+                player.prepare()
+                player.seekTo(seg.startMs)
+                player.playWhenReady = true
+
+                while (ayahExoPlayer === player) {
+                    delay(120L)
+                    if (player.isPlaying && player.currentPosition >= seg.endMs) {
+                        stopSingleAyahAudio()
+                        break
+                    }
+                }
+            }.onFailure {
+                _ayahAudioUiState.value = AyahAudioUiState(
+                    activeAyahGlobalNumber = ayah.globalNumber,
+                    errorMessage = "تعذر تهيئة مشغل التلاوة"
+                )
+            }
+        }
+    }
+
     fun stopSingleAyahAudio() {
+        ayahClipMonitorJob?.cancel()
+        ayahClipMonitorJob = null
         runCatching {
             ayahExoPlayer?.stop()
             ayahExoPlayer?.release()
@@ -1362,10 +1513,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectOfflineReciter(reciterId: String) {
         viewModelScope.launch { settingsRepo.setSelectedOfflineReciter(reciterId) }
+        val ayahMatch = AYAH_RECITERS.firstOrNull { it.id == reciterId }
+        if (ayahMatch != null) _selectedAyahReciter.value = ayahMatch
     }
 
     fun downloadSurahForReciter(reciter: OfflineReciter, surahId: Int) {
         offlineRecitationRepo.downloadSurah(reciter, surahId)
+    }
+
+    fun downloadFullMushafForReciter(reciter: OfflineReciter) {
+        offlineRecitationRepo.downloadFullMushaf(reciter)
+    }
+
+    fun cancelFullMushafDownload(reciterId: String) {
+        offlineRecitationRepo.cancelFullMushaf(reciterId)
     }
 
     fun cancelSurahDownload(reciterId: String, surahId: Int) {
@@ -1387,6 +1548,264 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         offlineRecitationRepo.deleteAllForReciter(reciterId)
     }
 
+    fun startQuranRecitation(
+        surahId: Int,
+        startAyahNumber: Int = 1,
+        reciter: OfflineReciter = OFFLINE_RECITERS.firstOrNull { it.id == selectedOfflineReciterId.value }
+            ?: OFFLINE_RECITERS.first()
+    ) {
+        val safeSurah = surahId.coerceIn(1, 114)
+        val safeAyah = startAyahNumber.coerceAtLeast(1)
+        val surahName = quranRepo.getSurah(safeSurah)?.name ?: "سورة $safeSurah"
+        val initialPage = quranRepo.getAyah(safeSurah, safeAyah)?.page ?: 1
+
+        stopQuranRecitation(resetState = false)
+        stopSingleAyahAudio()
+        stopOfflineSurahPlayback()
+        stopSheikhPreview()
+        val radioState = RadioController.state.value
+        if (radioState.isPlaying || radioState.isBuffering) {
+            runCatching { RadioPlaybackService.stopRadio(getApplication()) }
+        }
+
+        val localFile = offlineRecitationRepo.getDownloadedFile(reciter.id, safeSurah)
+        val mediaUri = when {
+            localFile != null -> Uri.fromFile(localFile)
+            else -> {
+                if (!isNetworkConnected(getApplication())) {
+                    _recitationPlayerState.value = RecitationPlayerUiState(
+                        isActive = true,
+                        reciter = reciter,
+                        surahId = safeSurah,
+                        surahName = surahName,
+                        currentAyahNumber = safeAyah,
+                        currentPageNumber = initialPage,
+                        errorMessage = "لا يوجد إنترنت وهذه السورة غير محمّلة بعد"
+                    )
+                    return
+                }
+                Uri.parse(reciter.buildSurahStreamUrl(safeSurah))
+            }
+        }
+
+        currentRecitationTimings = emptyList()
+        _recitationPlayerState.value = RecitationPlayerUiState(
+            isActive = true,
+            reciter = reciter,
+            surahId = safeSurah,
+            surahName = surahName,
+            currentAyahNumber = safeAyah,
+            currentPageNumber = initialPage,
+            isOfflineFile = localFile != null,
+            isBuffering = localFile == null,
+            isPlaying = localFile != null
+        )
+
+        val started = runCatching {
+            val player = ExoPlayerHelper.buildAudioPlayer(
+                context = getApplication(),
+                usage = C.USAGE_MEDIA,
+                handleAudioFocus = true
+            )
+            recitationExoPlayer = player
+            player.addListener(object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    when (playbackState) {
+                        Player.STATE_BUFFERING -> {
+                            _recitationPlayerState.value = _recitationPlayerState.value.copy(isBuffering = true)
+                        }
+                        Player.STATE_READY -> {
+                            _recitationPlayerState.value = _recitationPlayerState.value.copy(
+                                isBuffering = false,
+                                isPlaying = player.isPlaying,
+                                durationMs = player.duration.coerceAtLeast(0L),
+                                errorMessage = null
+                            )
+                        }
+                        Player.STATE_ENDED -> {
+                            if (safeSurah < 114) {
+                                startQuranRecitation(
+                                    surahId = safeSurah + 1,
+                                    startAyahNumber = 1,
+                                    reciter = reciter
+                                )
+                            } else {
+                                stopQuranRecitation()
+                            }
+                        }
+                        Player.STATE_IDLE -> Unit
+                    }
+                }
+
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    _recitationPlayerState.value = _recitationPlayerState.value.copy(
+                        isPlaying = isPlaying,
+                        isBuffering = if (isPlaying) false else _recitationPlayerState.value.isBuffering
+                    )
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    _recitationPlayerState.value = _recitationPlayerState.value.copy(
+                        isBuffering = false,
+                        isPlaying = false,
+                        errorMessage = "تعذر تشغيل التلاوة حالياً، جرب قارئاً آخر"
+                    )
+                }
+            })
+
+            player.setMediaItem(MediaItem.fromUri(mediaUri))
+            player.prepare()
+            player.playWhenReady = true
+            true
+        }.getOrDefault(false)
+
+        if (!started) {
+            _recitationPlayerState.value = _recitationPlayerState.value.copy(
+                isBuffering = false,
+                isPlaying = false,
+                errorMessage = "تعذر تهيئة مشغل التلاوة"
+            )
+            return
+        }
+
+        recitationTimingsJob?.cancel()
+        recitationTimingsJob = viewModelScope.launch {
+            val timings = ayahTimingRepo.getSurahTimings(reciter, safeSurah)
+            if (_recitationPlayerState.value.surahId == safeSurah &&
+                _recitationPlayerState.value.reciter.id == reciter.id
+            ) {
+                currentRecitationTimings = timings
+                if (safeAyah > 1) {
+                    val targetSeg = AyahTimingRepository.findSegmentForAyah(timings, safeAyah)
+                    if (targetSeg != null) {
+                        runCatching { recitationExoPlayer?.seekTo(targetSeg.startMs) }
+                    }
+                }
+            }
+        }
+
+        recitationPollJob?.cancel()
+        recitationPollJob = viewModelScope.launch {
+            while (_recitationPlayerState.value.isActive) {
+                delay(180L)
+                val player = recitationExoPlayer ?: break
+                val posMs = runCatching { player.currentPosition }.getOrDefault(0L)
+                val durMs = runCatching { player.duration }.getOrDefault(0L).coerceAtLeast(0L)
+                val seg = AyahTimingRepository.findAyahAtPosition(currentRecitationTimings, posMs)
+                val cur = _recitationPlayerState.value
+                val nextAyah = seg?.ayahNumber ?: cur.currentAyahNumber
+                val nextPage = if (nextAyah != cur.currentAyahNumber) {
+                    quranRepo.getAyah(cur.surahId, nextAyah)?.page ?: cur.currentPageNumber
+                } else {
+                    cur.currentPageNumber
+                }
+                if (nextAyah != cur.currentAyahNumber || nextPage != cur.currentPageNumber || durMs != cur.durationMs) {
+                    _recitationPlayerState.value = cur.copy(
+                        currentAyahNumber = nextAyah,
+                        currentPageNumber = nextPage,
+                        positionMs = posMs,
+                        durationMs = durMs
+                    )
+                }
+            }
+        }
+    }
+
+    fun toggleQuranRecitationPlayPause() {
+        val player = recitationExoPlayer
+        if (player == null) {
+            val cur = _recitationPlayerState.value
+            if (cur.isActive) {
+                startQuranRecitation(cur.surahId, cur.currentAyahNumber, cur.reciter)
+            }
+            return
+        }
+        runCatching {
+            if (player.isPlaying) {
+                player.pause()
+            } else {
+                player.play()
+            }
+        }
+    }
+
+    fun skipToNextRecitedAyah() {
+        val cur = _recitationPlayerState.value
+        val player = recitationExoPlayer ?: return
+        val timings = currentRecitationTimings
+        if (timings.isNotEmpty()) {
+            val nextSeg = timings.firstOrNull { it.ayahNumber > cur.currentAyahNumber }
+            if (nextSeg != null) {
+                runCatching { player.seekTo(nextSeg.startMs) }
+                val nextPage = quranRepo.getAyah(cur.surahId, nextSeg.ayahNumber)?.page ?: cur.currentPageNumber
+                _recitationPlayerState.value = cur.copy(
+                    currentAyahNumber = nextSeg.ayahNumber,
+                    currentPageNumber = nextPage,
+                    positionMs = nextSeg.startMs
+                )
+                return
+            }
+        }
+        if (cur.surahId < 114) {
+            startQuranRecitation(cur.surahId + 1, 1, cur.reciter)
+        }
+    }
+
+    fun skipToPrevRecitedAyah() {
+        val cur = _recitationPlayerState.value
+        val player = recitationExoPlayer ?: return
+        val timings = currentRecitationTimings
+        if (timings.isNotEmpty()) {
+            val prevSeg = timings.lastOrNull { it.ayahNumber < cur.currentAyahNumber }
+            if (prevSeg != null) {
+                runCatching { player.seekTo(prevSeg.startMs) }
+                val prevPage = quranRepo.getAyah(cur.surahId, prevSeg.ayahNumber)?.page ?: cur.currentPageNumber
+                _recitationPlayerState.value = cur.copy(
+                    currentAyahNumber = prevSeg.ayahNumber,
+                    currentPageNumber = prevPage,
+                    positionMs = prevSeg.startMs
+                )
+                return
+            }
+        }
+        if (cur.surahId > 1) {
+            startQuranRecitation(cur.surahId - 1, 1, cur.reciter)
+        }
+    }
+
+    fun changeQuranRecitationReciter(reciter: OfflineReciter) {
+        selectOfflineReciter(reciter.id)
+        val cur = _recitationPlayerState.value
+        if (cur.isActive) {
+            startQuranRecitation(
+                surahId = cur.surahId,
+                startAyahNumber = cur.currentAyahNumber.coerceAtLeast(1),
+                reciter = reciter
+            )
+        } else {
+            _recitationPlayerState.value = cur.copy(reciter = reciter)
+        }
+    }
+
+    fun stopQuranRecitation(resetState: Boolean = true) {
+        recitationPollJob?.cancel()
+        recitationPollJob = null
+        recitationTimingsJob?.cancel()
+        recitationTimingsJob = null
+        currentRecitationTimings = emptyList()
+        runCatching {
+            recitationExoPlayer?.stop()
+            recitationExoPlayer?.release()
+        }
+        recitationExoPlayer = null
+        if (resetState) {
+            _recitationPlayerState.value = RecitationPlayerUiState(
+                reciter = OFFLINE_RECITERS.firstOrNull { it.id == selectedOfflineReciterId.value }
+                    ?: OFFLINE_RECITERS.first()
+            )
+        }
+    }
+
     fun toggleOfflineSurahPlayback(reciter: OfflineReciter, surahId: Int, surahName: String) {
         val current = _offlinePlaybackState.value
         if (current.reciterId == reciter.id && current.surahId == surahId &&
@@ -1397,6 +1816,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         stopOfflineSurahPlayback()
+        stopQuranRecitation()
         stopSingleAyahAudio()
         stopSheikhPreview()
         val radioState = RadioController.state.value
@@ -1531,6 +1951,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         stopSheikhPreview()
         stopSingleAyahAudio()
         stopOfflineSurahPlayback()
+        stopQuranRecitation()
         qiblaSensorManager.stop()
         super.onCleared()
     }

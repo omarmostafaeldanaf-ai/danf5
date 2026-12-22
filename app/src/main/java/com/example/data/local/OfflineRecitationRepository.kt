@@ -9,18 +9,34 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
-class OfflineRecitationRepository(context: Context) {
+data class FullMushafBatchState(
+    val reciterId: String? = null,
+    val isRunning: Boolean = false,
+    val completedCount: Int = 0,
+    val totalCount: Int = 114,
+    val failedCount: Int = 0
+)
+
+class OfflineRecitationRepository(
+    context: Context,
+    private val ayahTimingRepo: AyahTimingRepository = AyahTimingRepository(context)
+) {
 
     private val rootDir = File(context.applicationContext.filesDir, "offline_recitations").apply {
         mkdirs()
@@ -36,9 +52,13 @@ class OfflineRecitationRepository(context: Context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val batchJobs = ConcurrentHashMap<String, Job>()
 
     private val _statuses = MutableStateFlow<Map<String, SurahDownloadStatus>>(emptyMap())
     val statuses: StateFlow<Map<String, SurahDownloadStatus>> = _statuses.asStateFlow()
+
+    private val _batchState = MutableStateFlow(FullMushafBatchState())
+    val batchState: StateFlow<FullMushafBatchState> = _batchState.asStateFlow()
 
     init {
         refreshAllStatuses()
@@ -98,94 +118,240 @@ class OfflineRecitationRepository(context: Context) {
         if (activeJobs[key]?.isActive == true) return
         if (getDownloadedFile(reciter.id, safeSurah) != null) {
             refreshAllStatuses()
+            scope.launch { ayahTimingRepo.prefetchSurahTimings(reciter, safeSurah) }
             return
         }
 
         val job = scope.launch {
-            updateStatus(key, SurahDownloadStatus.Downloading(0f, 0L, 0L))
-            val urls = reciter.buildSurahDownloadUrls(safeSurah)
-            val target = targetFileFor(reciter.id, safeSurah)
-            val tmp = File(target.parentFile, "${target.name}.tmp")
-            var downloadedOk = false
+            downloadSurahInternal(reciter, safeSurah)
+        }
+        activeJobs[key] = job
+    }
+
+    fun downloadFullMushaf(reciter: OfflineReciter) {
+        val recId = safeId(reciter.id)
+        if (batchJobs[recId]?.isActive == true) return
+
+        // Cancel any other running batch so bandwidth is focused cleanly.
+        batchJobs.entries.toList().forEach { (otherId, job) ->
+            if (otherId != recId) {
+                batchJobs.remove(otherId)?.cancel()
+            }
+        }
+
+        val alreadyDownloaded = (1..114).count { getDownloadedFile(reciter.id, it) != null }
+        val missingSurahs = (1..114).filter { getDownloadedFile(reciter.id, it) == null }
+        if (missingSurahs.isEmpty()) {
+            refreshAllStatuses()
+            _batchState.value = FullMushafBatchState(
+                reciterId = reciter.id,
+                isRunning = false,
+                completedCount = 114,
+                totalCount = 114,
+                failedCount = 0
+            )
+            // Still ensure timing JSONs are warmed quietly.
+            scope.launch {
+                val sem = Semaphore(3)
+                (1..114).map { s ->
+                    async { sem.withPermit { ayahTimingRepo.prefetchSurahTimings(reciter, s) } }
+                }.awaitAll()
+            }
+            return
+        }
+
+        _batchState.value = FullMushafBatchState(
+            reciterId = reciter.id,
+            isRunning = true,
+            completedCount = alreadyDownloaded,
+            totalCount = 114,
+            failedCount = 0
+        )
+
+        val job = scope.launch {
+            val completedCounter = AtomicInteger(alreadyDownloaded)
+            val failedCounter = AtomicInteger(0)
+            val semaphore = Semaphore(FULL_MUSHAF_CONCURRENCY)
 
             try {
-                for (url in urls) {
-                    ensureActive()
-                    val success = runCatching {
-                        val req = Request.Builder()
-                            .url(url)
-                            .header("User-Agent", "AlDanafIslamicApp/1.0")
-                            .build()
-                        client.newCall(req).execute().use { resp ->
-                            if (!resp.isSuccessful) return@use false
-                            val body = resp.body ?: return@use false
-                            val contentLen = body.contentLength()
-                            target.parentFile?.mkdirs()
-                            if (tmp.exists()) tmp.delete()
-
-                            var totalRead = 0L
-                            var lastNotifyAt = 0L
-                            body.byteStream().use { input ->
-                                tmp.outputStream().use { output ->
-                                    val buffer = ByteArray(16_384)
-                                    var read = input.read(buffer)
-                                    while (read != -1) {
-                                        ensureActive()
-                                        output.write(buffer, 0, read)
-                                        totalRead += read
-                                        val now = System.currentTimeMillis()
-                                        if (now - lastNotifyAt > 120L) {
-                                            lastNotifyAt = now
-                                            val prog = if (contentLen > 0) {
-                                                (totalRead.toFloat() / contentLen.toFloat()).coerceIn(0f, 0.99f)
-                                            } else {
-                                                0.15f
-                                            }
-                                            updateStatus(key, SurahDownloadStatus.Downloading(prog, totalRead, contentLen))
-                                        }
-                                        read = input.read(buffer)
-                                    }
-                                }
-                            }
-
-                            if (tmp.exists() && tmp.length() > MIN_VALID_MP3_BYTES) {
-                                if (target.exists()) target.delete()
-                                tmp.renameTo(target)
-                                true
+                missingSurahs.map { surahId ->
+                    async {
+                        semaphore.withPermit {
+                            ensureActive()
+                            val key = keyFor(reciter.id, surahId)
+                            val existingJob = activeJobs[key]
+                            val ok = if (existingJob?.isActive == true) {
+                                existingJob.join()
+                                getDownloadedFile(reciter.id, surahId) != null
                             } else {
-                                if (tmp.exists()) tmp.delete()
-                                false
+                                val childJob = coroutineContext[Job]
+                                val downloadOk = downloadSurahInternal(reciter, surahId, registerExternalJob = childJob == null)
+                                downloadOk
+                            }
+                            if (ok) {
+                                val done = completedCounter.incrementAndGet()
+                                _batchState.value = FullMushafBatchState(
+                                    reciterId = reciter.id,
+                                    isRunning = true,
+                                    completedCount = done.coerceAtMost(114),
+                                    totalCount = 114,
+                                    failedCount = failedCounter.get()
+                                )
+                            } else {
+                                val failed = failedCounter.incrementAndGet()
+                                _batchState.value = FullMushafBatchState(
+                                    reciterId = reciter.id,
+                                    isRunning = true,
+                                    completedCount = completedCounter.get().coerceAtMost(114),
+                                    totalCount = 114,
+                                    failedCount = failed
+                                )
                             }
                         }
-                    }.getOrDefault(false)
-
-                    if (success && target.exists() && target.length() > MIN_VALID_MP3_BYTES) {
-                        downloadedOk = true
-                        break
                     }
-                }
+                }.awaitAll()
 
-                if (downloadedOk) {
-                    updateStatus(
-                        key,
-                        SurahDownloadStatus.Downloaded(
-                            filePath = target.absolutePath,
-                            fileSizeBytes = target.length()
-                        )
-                    )
-                } else {
-                    if (tmp.exists()) tmp.delete()
-                    updateStatus(key, SurahDownloadStatus.Error("تعذر تحميل السورة، تحقق من الإنترنت"))
-                }
+                _batchState.value = FullMushafBatchState(
+                    reciterId = reciter.id,
+                    isRunning = false,
+                    completedCount = countDownloadedForReciter(reciter.id).coerceAtMost(114),
+                    totalCount = 114,
+                    failedCount = failedCounter.get()
+                )
             } catch (ce: CancellationException) {
-                if (tmp.exists()) tmp.delete()
-                updateStatus(key, SurahDownloadStatus.NotDownloaded)
+                _batchState.value = FullMushafBatchState(
+                    reciterId = reciter.id,
+                    isRunning = false,
+                    completedCount = countDownloadedForReciter(reciter.id).coerceAtMost(114),
+                    totalCount = 114,
+                    failedCount = failedCounter.get()
+                )
                 throw ce
             } finally {
+                batchJobs.remove(recId)
+            }
+        }
+        batchJobs[recId] = job
+    }
+
+    fun cancelFullMushaf(reciterId: String) {
+        val recId = safeId(reciterId)
+        batchJobs.remove(recId)?.cancel()
+        val prefix = "$recId:"
+        activeJobs.keys.filter { it.startsWith(prefix) }.forEach { key ->
+            activeJobs.remove(key)?.cancel()
+            if (_statuses.value[key] is SurahDownloadStatus.Downloading) {
+                updateStatus(key, SurahDownloadStatus.NotDownloaded)
+            }
+        }
+        if (_batchState.value.reciterId == reciterId) {
+            _batchState.value = _batchState.value.copy(
+                isRunning = false,
+                completedCount = countDownloadedForReciter(reciterId).coerceAtMost(114)
+            )
+        }
+    }
+
+    private suspend fun downloadSurahInternal(
+        reciter: OfflineReciter,
+        surahId: Int,
+        registerExternalJob: Boolean = false
+    ): Boolean {
+        val safeSurah = surahId.coerceIn(1, 114)
+        val key = keyFor(reciter.id, safeSurah)
+        if (getDownloadedFile(reciter.id, safeSurah) != null) {
+            refreshAllStatuses()
+            ayahTimingRepo.prefetchSurahTimings(reciter, safeSurah)
+            return true
+        }
+
+        updateStatus(key, SurahDownloadStatus.Downloading(0f, 0L, 0L))
+        val urls = reciter.buildSurahDownloadUrls(safeSurah)
+        val target = targetFileFor(reciter.id, safeSurah)
+        val tmp = File(target.parentFile, "${target.name}.tmp")
+        var downloadedOk = false
+
+        try {
+            for (url in urls) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                val success = runCatching {
+                    val req = Request.Builder()
+                        .url(url)
+                        .header("User-Agent", "AlDanafIslamicApp/1.0")
+                        .build()
+                    client.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@use false
+                        val body = resp.body ?: return@use false
+                        val contentLen = body.contentLength()
+                        target.parentFile?.mkdirs()
+                        if (tmp.exists()) tmp.delete()
+
+                        var totalRead = 0L
+                        var lastNotifyAt = 0L
+                        body.byteStream().use { input ->
+                            tmp.outputStream().use { output ->
+                                val buffer = ByteArray(16_384)
+                                var read = input.read(buffer)
+                                while (read != -1) {
+                                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                                    output.write(buffer, 0, read)
+                                    totalRead += read
+                                    val now = System.currentTimeMillis()
+                                    if (now - lastNotifyAt > 120L) {
+                                        lastNotifyAt = now
+                                        val prog = if (contentLen > 0) {
+                                            (totalRead.toFloat() / contentLen.toFloat()).coerceIn(0f, 0.99f)
+                                        } else {
+                                            0.15f
+                                        }
+                                        updateStatus(key, SurahDownloadStatus.Downloading(prog, totalRead, contentLen))
+                                    }
+                                    read = input.read(buffer)
+                                }
+                            }
+                        }
+
+                        if (tmp.exists() && tmp.length() > MIN_VALID_MP3_BYTES) {
+                            if (target.exists()) target.delete()
+                            tmp.renameTo(target)
+                            true
+                        } else {
+                            if (tmp.exists()) tmp.delete()
+                            false
+                        }
+                    }
+                }.getOrDefault(false)
+
+                if (success && target.exists() && target.length() > MIN_VALID_MP3_BYTES) {
+                    downloadedOk = true
+                    break
+                }
+            }
+
+            if (downloadedOk) {
+                updateStatus(
+                    key,
+                    SurahDownloadStatus.Downloaded(
+                        filePath = target.absolutePath,
+                        fileSizeBytes = target.length()
+                    )
+                )
+                // Warm millisecond ayah timings so offline playback also highlights live ayahs.
+                ayahTimingRepo.prefetchSurahTimings(reciter, safeSurah)
+            } else {
+                if (tmp.exists()) tmp.delete()
+                updateStatus(key, SurahDownloadStatus.Error("تعذر تحميل السورة، تحقق من الإنترنت"))
+            }
+            return downloadedOk
+        } catch (ce: CancellationException) {
+            if (tmp.exists()) tmp.delete()
+            updateStatus(key, SurahDownloadStatus.NotDownloaded)
+            throw ce
+        } finally {
+            if (!registerExternalJob) {
                 activeJobs.remove(key)
             }
         }
-        activeJobs[key] = job
     }
 
     fun cancelDownload(reciterId: String, surahId: Int) {
@@ -203,17 +369,22 @@ class OfflineRecitationRepository(context: Context) {
     }
 
     fun deleteAllForReciter(reciterId: String) {
-        val prefix = "${safeId(reciterId)}:"
+        val recId = safeId(reciterId)
+        batchJobs.remove(recId)?.cancel()
+        val prefix = "$recId:"
         activeJobs.keys.filter { it.startsWith(prefix) }.forEach { k ->
             activeJobs.remove(k)?.cancel()
         }
-        val recDir = File(rootDir, safeId(reciterId))
+        val recDir = File(rootDir, recId)
         runCatching {
             if (recDir.exists()) recDir.deleteRecursively()
         }
         val map = _statuses.value.toMutableMap()
         map.keys.filter { it.startsWith(prefix) }.forEach { map.remove(it) }
         _statuses.value = map
+        if (_batchState.value.reciterId == reciterId) {
+            _batchState.value = FullMushafBatchState()
+        }
     }
 
     private fun updateStatus(key: String, status: SurahDownloadStatus) {
@@ -236,5 +407,6 @@ class OfflineRecitationRepository(context: Context) {
 
     companion object {
         private const val MIN_VALID_MP3_BYTES = 4_096L
+        private const val FULL_MUSHAF_CONCURRENCY = 2
     }
 }

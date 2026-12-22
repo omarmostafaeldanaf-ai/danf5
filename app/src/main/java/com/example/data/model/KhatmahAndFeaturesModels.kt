@@ -172,9 +172,16 @@ data class OfflineReciter(
     val id: String,
     val nameAr: String,
     val styleAr: String,
+    val mp3QuranReadId: Int,
     val mp3QuranServerBase: String,
-    val alQuranCloudEdition: String
+    val everyAyahFolder: String = "",
+    val alQuranCloudEdition: String = ""
 ) {
+    fun buildSurahStreamUrl(surahId: Int): String {
+        val padded = surahId.coerceIn(1, 114).toString().padStart(3, '0')
+        return "$mp3QuranServerBase/$padded.mp3"
+    }
+
     fun buildSurahDownloadUrls(surahId: Int): List<String> {
         val padded = surahId.coerceIn(1, 114).toString().padStart(3, '0')
         return buildList {
@@ -184,6 +191,15 @@ data class OfflineReciter(
             }
         }.distinct()
     }
+
+    fun toAyahReciter(): AyahReciter = AyahReciter(
+        id = id,
+        nameAr = nameAr,
+        everyAyahFolder = everyAyahFolder,
+        alQuranCloudEdition = alQuranCloudEdition,
+        mp3QuranReadId = mp3QuranReadId,
+        mp3QuranServerBase = mp3QuranServerBase
+    )
 }
 
 val OFFLINE_RECITERS = listOf(
@@ -191,63 +207,81 @@ val OFFLINE_RECITERS = listOf(
         id = "alafasy",
         nameAr = "مشاري راشد العفاسي",
         styleAr = "مرتل • جودة عالية",
-        mp3QuranServerBase = "https://server8.mp3quran.net/afs",
+        mp3QuranReadId = 123,
+        mp3QuranServerBase = "https://cdn.mp3quran.net/audio/mishary-alafasy/r1",
+        everyAyahFolder = "Alafasy_128kbps",
         alQuranCloudEdition = "ar.alafasy"
     ),
     OfflineReciter(
         id = "husary",
         nameAr = "محمود خليل الحصري",
         styleAr = "مرتل • المصحف المعلم",
-        mp3QuranServerBase = "https://server13.mp3quran.net/husr",
+        mp3QuranReadId = 118,
+        mp3QuranServerBase = "https://cdn.mp3quran.net/audio/mahmoud-husary/r1",
+        everyAyahFolder = "Husary_128kbps",
         alQuranCloudEdition = "ar.husary"
     ),
     OfflineReciter(
         id = "minshawi",
         nameAr = "محمد صديق المنشاوي",
         styleAr = "مرتل • خاشع",
-        mp3QuranServerBase = "https://server10.mp3quran.net/minsh",
+        mp3QuranReadId = 112,
+        mp3QuranServerBase = "https://cdn.mp3quran.net/audio/muhammad-minshawi/r1",
+        everyAyahFolder = "Minshawy_Murattal_128kbps",
         alQuranCloudEdition = "ar.minshawi"
     ),
     OfflineReciter(
         id = "abdulbasit",
         nameAr = "عبد الباسط عبد الصمد",
         styleAr = "مرتل • التلاوة المصرية",
-        mp3QuranServerBase = "https://server7.mp3quran.net/basit",
+        mp3QuranReadId = 53,
+        mp3QuranServerBase = "https://cdn.mp3quran.net/audio/abdulbasit-abdulsamad/r3",
+        everyAyahFolder = "Abdul_Basit_Murattal_192kbps",
         alQuranCloudEdition = "ar.abdulbasitmurattal"
     ),
     OfflineReciter(
         id = "dosari",
         nameAr = "ياسر الدوسري",
         styleAr = "مرتل • المسجد الحرام",
-        mp3QuranServerBase = "https://server11.mp3quran.net/yasser",
-        alQuranCloudEdition = "ar.alafasy"
+        mp3QuranReadId = 92,
+        mp3QuranServerBase = "https://cdn.mp3quran.net/audio/yasser-dosari/r1",
+        everyAyahFolder = "Yasser_Ad-Dussary_128kbps",
+        alQuranCloudEdition = ""
     ),
     OfflineReciter(
         id = "qatami",
         nameAr = "ناصر القطامي",
         styleAr = "مرتل • تلاوة ندية",
-        mp3QuranServerBase = "https://server6.mp3quran.net/qtm",
-        alQuranCloudEdition = "ar.alafasy"
+        mp3QuranReadId = 86,
+        mp3QuranServerBase = "https://cdn.mp3quran.net/audio/nasser-qatami/r1",
+        everyAyahFolder = "Nasser_Alqatami_128kbps",
+        alQuranCloudEdition = ""
     ),
     OfflineReciter(
         id = "ajmy",
         nameAr = "أحمد بن علي العجمي",
         styleAr = "مرتل • حفص عن عاصم",
+        mp3QuranReadId = 5,
         mp3QuranServerBase = "https://cdn.mp3quran.net/audio/ahmad-ajmi/r1",
+        everyAyahFolder = "ahmed_ibn_ali_al_ajamy_128kbps",
         alQuranCloudEdition = ""
     ),
     OfflineReciter(
         id = "hatem_waer",
         nameAr = "حاتم فريد الواعر",
         styleAr = "مرتل • حفص عن عاصم",
+        mp3QuranReadId = 163,
         mp3QuranServerBase = "https://cdn.mp3quran.net/audio/hatem-waer/r1",
+        everyAyahFolder = "",
         alQuranCloudEdition = ""
     ),
     OfflineReciter(
         id = "hassan_saleh",
         nameAr = "حسن صالح",
         styleAr = "مرتل • حفص عن عاصم",
+        mp3QuranReadId = 299,
         mp3QuranServerBase = "https://cdn.mp3quran.net/audio/hassan-saleh/r1",
+        everyAyahFolder = "",
         alQuranCloudEdition = ""
     )
 )

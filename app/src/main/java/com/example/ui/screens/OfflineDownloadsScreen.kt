@@ -84,6 +84,7 @@ fun OfflineDownloadsScreen(
 ) {
     val selectedReciterId by viewModel.selectedOfflineReciterId.collectAsStateWithLifecycle()
     val downloadStatuses by viewModel.downloadStatuses.collectAsStateWithLifecycle()
+    val batchState by viewModel.fullMushafBatchState.collectAsStateWithLifecycle()
     val playbackState by viewModel.offlinePlaybackState.collectAsStateWithLifecycle()
     val isQuranLoaded by viewModel.isQuranLoaded.collectAsStateWithLifecycle()
 
@@ -223,27 +224,242 @@ fun OfflineDownloadsScreen(
                         .clickable { viewModel.selectOfflineReciter(reciter.id) }
                         .testTag("offline_reciter_${reciter.id}")
                 ) {
-                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                            Text(
+                                text = reciter.nameAr,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = when {
+                                    count >= 114 -> "المصحف كامل ✓"
+                                    batchState.isRunning && batchState.reciterId == reciter.id ->
+                                        "جاري التحميل ${batchState.completedCount.toArabicDigits()}/١١٤"
+                                    count > 0 -> "${count.toArabicDigits()} / ١١٤ سورة"
+                                    else -> reciter.styleAr
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        val isThisBatchRunning = batchState.isRunning && batchState.reciterId == reciter.id
+                        IconButton(
+                            onClick = {
+                                viewModel.selectOfflineReciter(reciter.id)
+                                when {
+                                    isThisBatchRunning -> viewModel.cancelFullMushafDownload(reciter.id)
+                                    count < 114 -> viewModel.downloadFullMushafForReciter(reciter)
+                                }
+                            },
+                            enabled = count < 114 || isThisBatchRunning,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("offline_reciter_full_btn_${reciter.id}")
+                        ) {
+                            Icon(
+                                imageVector = when {
+                                    count >= 114 -> Icons.Default.CheckCircle
+                                    isThisBatchRunning -> Icons.Default.Close
+                                    else -> Icons.Default.CloudDownload
+                                },
+                                contentDescription = when {
+                                    count >= 114 -> "تم تحميل المصحف كامل بصوت ${reciter.nameAr}"
+                                    isThisBatchRunning -> "إيقاف تحميل المصحف بصوت ${reciter.nameAr}"
+                                    else -> "تحميل المصحف كامل بصوت ${reciter.nameAr}"
+                                },
+                                tint = when {
+                                    isSelected -> MaterialTheme.colorScheme.onPrimary
+                                    count >= 114 -> MaterialTheme.colorScheme.primary
+                                    isThisBatchRunning -> MaterialTheme.colorScheme.error
+                                    else -> MaterialTheme.colorScheme.primary
+                                },
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Full-Mushaf Download Card for the currently selected reciter
+        val isBatchRunningForSelected = batchState.isRunning && batchState.reciterId == selectedReciter.id
+        val isAllDownloaded = downloadedCountForReciter >= 114
+        val batchProgress = if (batchState.totalCount > 0) {
+            (batchState.completedCount.toFloat() / batchState.totalCount.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = if (isAllDownloaded) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            },
+            border = BorderStroke(
+                1.dp,
+                if (isAllDownloaded || isBatchRunningForSelected) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                } else {
+                    MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                }
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .testTag("offline_full_mushaf_card")
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isAllDownloaded) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer
+                        },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (isAllDownloaded) {
+                                    Icons.Default.CheckCircle
+                                } else {
+                                    Icons.Default.CloudDownload
+                                },
+                                contentDescription = null,
+                                tint = if (isAllDownloaded) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                },
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = reciter.nameAr,
-                            style = MaterialTheme.typography.labelLarge,
+                            text = if (isAllDownloaded) {
+                                "تم تحميل المصحف كامل"
+                            } else {
+                                "تحميل المصحف كامل (١١٤ سورة)"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = if (count > 0) {
-                                "${count.toArabicDigits()} سورة محملة"
-                            } else {
-                                reciter.styleAr
+                            text = when {
+                                isBatchRunningForSelected -> {
+                                    val failedNote = if (batchState.failedCount > 0) {
+                                        " • تعذر ${batchState.failedCount.toArabicDigits()}"
+                                    } else ""
+                                    "جاري التحميل: ${batchState.completedCount.toArabicDigits()} / ١١٤ سورة$failedNote"
+                                }
+                                isAllDownloaded -> "بصوت ${selectedReciter.nameAr} • جاهز بدون إنترنت"
+                                downloadedCountForReciter > 0 ->
+                                    "${selectedReciter.nameAr} • محمّل ${downloadedCountForReciter.toArabicDigits()} من ١١٤"
+                                else -> "بصوت ${selectedReciter.nameAr} مع تظليل الآيات"
                             },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isSelected) {
-                                MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+
+                    when {
+                        isBatchRunningForSelected -> {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(CircleShape)
+                                    .clickable { viewModel.cancelFullMushafDownload(selectedReciter.id) }
+                                    .testTag("offline_cancel_full_mushaf")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "إيقاف التحميل",
+                                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "إيقاف",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                }
+                            }
+                        }
+                        !isAllDownloaded -> {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(CircleShape)
+                                    .clickable { viewModel.downloadFullMushafForReciter(selectedReciter) }
+                                    .testTag("offline_download_full_mushaf")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CloudDownload,
+                                        contentDescription = "تحميل المصحف كامل",
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = if (downloadedCountForReciter > 0) "إكمال" else "تحميل الكل",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (isBatchRunningForSelected) {
+                    LinearProgressIndicator(
+                        progress = { batchProgress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(CircleShape)
+                    )
                 }
             }
         }

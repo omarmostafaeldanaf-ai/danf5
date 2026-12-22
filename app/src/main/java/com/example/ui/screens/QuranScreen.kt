@@ -54,6 +54,7 @@ import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FormatListNumbered
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Menu
@@ -135,6 +136,8 @@ import com.example.ui.components.BookPageCurlView
 import com.example.ui.components.PillButton
 import com.example.ui.components.QcfGlyphBitmapCache
 import com.example.ui.components.QuranFontWeightSelector
+import com.example.ui.components.QuranRecitationMiniBar
+import com.example.ui.components.ReciterPickerBottomSheet
 import com.example.ui.components.ShareCardPreviewSheetContent
 import com.example.ui.components.SoftwareQcfBasmalahImage
 import com.example.ui.components.SoftwareQcfGlyphImage
@@ -171,6 +174,7 @@ fun QuranScreen(
 
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showSearchSheet by remember { mutableStateOf(false) }
+    var showReciterPickerSheet by remember { mutableStateOf(false) }
     var selectedAyahForDetail by remember { mutableStateOf<Ayah?>(null) }
     var sharePayload by remember { mutableStateOf<ShareCardPayload.AyahCard?>(null) }
     var bookmarkNotice by remember { mutableStateOf<String?>(null) }
@@ -179,6 +183,8 @@ fun QuranScreen(
     val ayahTafsirUiState by viewModel.ayahTafsirUiState.collectAsStateWithLifecycle()
     val selectedAyahReciter by viewModel.selectedAyahReciter.collectAsStateWithLifecycle()
     val ayahAudioUiState by viewModel.ayahAudioUiState.collectAsStateWithLifecycle()
+    val recitationPlayerState by viewModel.recitationPlayerState.collectAsStateWithLifecycle()
+    val downloadStatuses by viewModel.downloadStatuses.collectAsStateWithLifecycle()
     val multiBookmarks by viewModel.multiBookmarks.collectAsStateWithLifecycle()
     val khatmahPlan by viewModel.khatmahPlan.collectAsStateWithLifecycle()
     val mushafFontState by viewModel.mushafFontDownloadState.collectAsStateWithLifecycle()
@@ -189,6 +195,30 @@ fun QuranScreen(
             viewModel.resolveWirdAyahSpan(daily.todayFromPage, daily.todayToPage)
         } else {
             null
+        }
+    }
+    val activePlayingAyahKey: Pair<Int, Int>? = remember(
+        recitationPlayerState.isActive,
+        recitationPlayerState.surahId,
+        recitationPlayerState.currentAyahNumber
+    ) {
+        if (recitationPlayerState.isActive && recitationPlayerState.currentAyahNumber > 0) {
+            recitationPlayerState.surahId to recitationPlayerState.currentAyahNumber
+        } else {
+            null
+        }
+    }
+
+    LaunchedEffect(
+        recitationPlayerState.isActive,
+        recitationPlayerState.currentPageNumber,
+        recitationPlayerState.isPlaying
+    ) {
+        if (recitationPlayerState.isActive && recitationPlayerState.isPlaying) {
+            val targetPage = recitationPlayerState.currentPageNumber.coerceIn(1, 604)
+            if (targetPage != currentPageNumber) {
+                currentPageNumber = targetPage
+            }
         }
     }
 
@@ -238,7 +268,21 @@ fun QuranScreen(
                     QuranMinimalTopBar(
                         currentPage = currentPageNumber,
                         pageData = currentPageData,
+                        isRecitationActive = recitationPlayerState.isActive && recitationPlayerState.isPlaying,
                         onBackHome = onBackHome,
+                        onToggleListen = {
+                            if (recitationPlayerState.isActive) {
+                                viewModel.toggleQuranRecitationPlayPause()
+                            } else {
+                                val firstAyah = currentPageData?.ayahs?.firstOrNull()
+                                if (firstAyah != null) {
+                                    viewModel.startQuranRecitation(
+                                        surahId = firstAyah.surahId,
+                                        startAyahNumber = firstAyah.numberInSurah
+                                    )
+                                }
+                            }
+                        },
                         onOpenSearch = { showSearchSheet = true },
                         onOpenSettings = { showSettingsSheet = true },
                         onHideTopBar = { isTopBarVisible = false }
@@ -389,6 +433,7 @@ fun QuranScreen(
                                     isTopBarVisible = isTopBarVisible,
                                     bookmark = settings.bookmark,
                                     activeWirdSpan = activeWirdSpan,
+                                    activePlayingAyahKey = activePlayingAyahKey,
                                     surahResolver = { sId -> viewModel.getSurah(sId)?.name ?: page.primarySurahName },
                                     onAyahTapped = { ayah ->
                                         selectedAyahForDetail = ayah
@@ -414,6 +459,7 @@ fun QuranScreen(
                                     isTopBarVisible = isTopBarVisible,
                                     bookmark = settings.bookmark,
                                     activeWirdSpan = activeWirdSpan,
+                                    activePlayingAyahKey = activePlayingAyahKey,
                                     onOpenAyahDetail = { ayah ->
                                         selectedAyahForDetail = ayah
                                         viewModel.loadAyahTafsir(ayah)
@@ -478,6 +524,21 @@ fun QuranScreen(
             }
         }
 
+        if (recitationPlayerState.isActive) {
+            QuranRecitationMiniBar(
+                state = recitationPlayerState,
+                onTogglePlayPause = { viewModel.toggleQuranRecitationPlayPause() },
+                onNextAyah = { viewModel.skipToNextRecitedAyah() },
+                onPrevAyah = { viewModel.skipToPrevRecitedAyah() },
+                onStop = { viewModel.stopQuranRecitation() },
+                onOpenReciterPicker = { showReciterPickerSheet = true },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .widthIn(max = 560.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            )
+        }
+
         if (bookmarkNotice != null) {
             Surface(
                 shape = CircleShape,
@@ -485,7 +546,11 @@ fun QuranScreen(
                 shadowElevation = 6.dp,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(horizontal = 20.dp, vertical = 18.dp)
+                    .padding(
+                        start = 20.dp,
+                        end = 20.dp,
+                        bottom = if (recitationPlayerState.isActive) 128.dp else 18.dp
+                    )
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -616,6 +681,17 @@ fun QuranScreen(
             )
         }
     }
+
+    if (showReciterPickerSheet) {
+        ReciterPickerBottomSheet(
+            selectedReciterId = recitationPlayerState.reciter.id,
+            currentSurahId = recitationPlayerState.surahId,
+            downloadStatuses = downloadStatuses,
+            keyFor = { recId, sId -> viewModel.offlineRecitationRepo.keyFor(recId, sId) },
+            onSelectReciter = { reciter -> viewModel.changeQuranRecitationReciter(reciter) },
+            onDismiss = { showReciterPickerSheet = false }
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -623,7 +699,9 @@ fun QuranScreen(
 private fun QuranMinimalTopBar(
     currentPage: Int,
     pageData: MushafPage?,
+    isRecitationActive: Boolean,
     onBackHome: () -> Unit,
+    onToggleListen: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
     onHideTopBar: () -> Unit
@@ -667,6 +745,33 @@ private fun QuranMinimalTopBar(
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (isRecitationActive) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .clickable(onClick = onToggleListen)
+                                .testTag("quran_listen_button")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Headphones,
+                                    contentDescription = if (isRecitationActive) "إيقاف التلاوة مؤقتاً" else "الاستماع للسورة مع تظليل الآيات",
+                                    tint = if (isRecitationActive) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    },
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
                         Surface(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.surfaceContainer,
@@ -821,6 +926,33 @@ private fun QuranMinimalTopBar(
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Surface(
                         shape = CircleShape,
+                        color = if (isRecitationActive) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainer
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onToggleListen)
+                            .testTag("quran_listen_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Headphones,
+                                contentDescription = if (isRecitationActive) "إيقاف التلاوة مؤقتاً" else "الاستماع للسورة مع تظليل الآيات",
+                                tint = if (isRecitationActive) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = CircleShape,
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier
                             .size(48.dp)
@@ -905,6 +1037,7 @@ internal fun MushafPageView(
     isTopBarVisible: Boolean,
     bookmark: QuranBookmark,
     activeWirdSpan: KhatmahWirdAyahSpan?,
+    activePlayingAyahKey: Pair<Int, Int>? = null,
     surahResolver: (Int) -> String,
     onAyahTapped: (Ayah) -> Unit,
     onWordTapped: (surahId: Int, ayahNumber: Int) -> Unit,
@@ -1261,6 +1394,7 @@ internal fun MushafPageView(
                                                         pageNumber = page.pageNumber,
                                                         bookmark = bookmark,
                                                         activeWirdSpan = activeWirdSpan,
+                                                        activePlayingAyahKey = activePlayingAyahKey,
                                                         highlightColor = highlightColor,
                                                         goldAccent = extendedColors.goldAccent,
                                                         primaryColor = primaryColor,
@@ -1299,6 +1433,7 @@ internal fun MushafPageView(
                                                                     pageNumber = page.pageNumber,
                                                                     bookmark = bookmark,
                                                                     activeWirdSpan = activeWirdSpan,
+                                                                    activePlayingAyahKey = activePlayingAyahKey,
                                                                     highlightColor = highlightColor,
                                                                     goldAccent = extendedColors.goldAccent,
                                                                     primaryColor = primaryColor,
@@ -1357,6 +1492,7 @@ internal fun MushafPageView(
                                                         pageNumber = page.pageNumber,
                                                         bookmark = bookmark,
                                                         activeWirdSpan = activeWirdSpan,
+                                                        activePlayingAyahKey = activePlayingAyahKey,
                                                         highlightColor = highlightColor,
                                                         goldAccent = extendedColors.goldAccent,
                                                         primaryColor = primaryColor,
@@ -1393,6 +1529,7 @@ internal fun MushafPageView(
                                                                     pageNumber = page.pageNumber,
                                                                     bookmark = bookmark,
                                                                     activeWirdSpan = activeWirdSpan,
+                                                                    activePlayingAyahKey = activePlayingAyahKey,
                                                                     highlightColor = highlightColor,
                                                                     goldAccent = extendedColors.goldAccent,
                                                                     primaryColor = primaryColor,
@@ -1417,6 +1554,7 @@ internal fun MushafPageView(
                                 isZoomedContinuousFlow = isZoomedContinuousFlow,
                                 bookmark = bookmark,
                                 activeWirdSpan = activeWirdSpan,
+                                activePlayingAyahKey = activePlayingAyahKey,
                                 goldAccent = extendedColors.goldAccent,
                                 isSpecialCenteredPage = isSpecialCenteredPage,
                                 isLandscape = isLandscape,
@@ -1463,6 +1601,7 @@ internal fun MushafPageView(
                             isZoomedContinuousFlow = isZoomedContinuousFlow,
                             bookmark = bookmark,
                             activeWirdSpan = activeWirdSpan,
+                            activePlayingAyahKey = activePlayingAyahKey,
                             goldAccent = extendedColors.goldAccent,
                             isSpecialCenteredPage = isSpecialCenteredPage,
                             isLandscape = isLandscape,
@@ -1522,6 +1661,7 @@ private fun QcfWordGlyph(
     pageNumber: Int,
     bookmark: QuranBookmark,
     activeWirdSpan: KhatmahWirdAyahSpan?,
+    activePlayingAyahKey: Pair<Int, Int>? = null,
     highlightColor: Color,
     goldAccent: Color,
     primaryColor: Color,
@@ -1530,6 +1670,9 @@ private fun QcfWordGlyph(
     onWordTapped: (surahId: Int, ayahNumber: Int) -> Unit,
     fontWeight: QuranFontWeight = QuranFontWeight.NORMAL
 ) {
+    val isPlayingAyah =
+        activePlayingAyahKey?.first == word.surahId &&
+            activePlayingAyahKey.second == word.ayahNumber
     val isBookmarked =
         bookmark.surahId == word.surahId &&
             bookmark.ayahNumberInSurah == word.ayahNumber
@@ -1540,6 +1683,7 @@ private fun QcfWordGlyph(
             activeWirdSpan.isWirdEndAyah(word.surahId, word.ayahNumber)
         )
     val wordBgColor = when {
+        isPlayingAyah -> primaryColor.copy(alpha = 0.24f)
         isBookmarked -> highlightColor
         isWirdEdge -> goldAccent.copy(alpha = 0.22f)
         isInWirdPage -> goldAccent.copy(alpha = 0.07f)
@@ -1547,6 +1691,7 @@ private fun QcfWordGlyph(
     }
     val glyphColor = if (word.isVerseEnd) {
         when {
+            isPlayingAyah -> primaryColor
             isBookmarked -> primaryColor
             isWirdEdge -> goldAccent
             else -> frameColor
@@ -1654,6 +1799,7 @@ private fun MushafUthmanicFallbackBody(
     isZoomedContinuousFlow: Boolean,
     bookmark: QuranBookmark,
     activeWirdSpan: KhatmahWirdAyahSpan?,
+    activePlayingAyahKey: Pair<Int, Int>? = null,
     goldAccent: Color,
     isSpecialCenteredPage: Boolean,
     isLandscape: Boolean,
@@ -1712,9 +1858,12 @@ private fun MushafUthmanicFallbackBody(
             Spacer(modifier = Modifier.height(6.dp))
         }
 
-        val annotatedSegment = remember(segmentAyahs, bookmark, activeWirdSpan, textColor, frameColor, highlightColor, goldAccent) {
+        val annotatedSegment = remember(segmentAyahs, bookmark, activeWirdSpan, activePlayingAyahKey, textColor, frameColor, highlightColor, goldAccent, primaryColor) {
             buildAnnotatedString {
                 segmentAyahs.forEachIndexed { idx, ayah ->
+                    val isPlayingAyah =
+                        activePlayingAyahKey?.first == ayah.surahId &&
+                            activePlayingAyahKey.second == ayah.numberInSurah
                     val isBookmarked =
                         bookmark.surahId == ayah.surahId && bookmark.ayahNumberInSurah == ayah.numberInSurah
                     val isInWird = activeWirdSpan?.isAyahInWird(ayah.surahId, ayah.numberInSurah, ayah.page) == true
@@ -1723,6 +1872,7 @@ private fun MushafUthmanicFallbackBody(
                             activeWirdSpan.isWirdEndAyah(ayah.surahId, ayah.numberInSurah)
                         )
                     val ayahBg = when {
+                        isPlayingAyah -> primaryColor.copy(alpha = 0.24f)
                         isBookmarked -> highlightColor
                         isWirdEdge -> goldAccent.copy(alpha = 0.22f)
                         isInWird -> goldAccent.copy(alpha = 0.08f)
@@ -1745,7 +1895,7 @@ private fun MushafUthmanicFallbackBody(
                     }
                     withStyle(
                         SpanStyle(
-                            color = if (isBookmarked) primaryColor else if (isWirdEdge) goldAccent else frameColor,
+                            color = if (isPlayingAyah || isBookmarked) primaryColor else if (isWirdEdge) goldAccent else frameColor,
                             fontWeight = FontWeight.Bold,
                             background = ayahBg
                         )
@@ -1919,6 +2069,7 @@ private fun FatihaBasmalahAyahRow(
     pageNumber: Int,
     bookmark: QuranBookmark,
     activeWirdSpan: KhatmahWirdAyahSpan?,
+    activePlayingAyahKey: Pair<Int, Int>? = null,
     highlightColor: Color,
     goldAccent: Color,
     primaryColor: Color,
@@ -1930,6 +2081,7 @@ private fun FatihaBasmalahAyahRow(
     modifier: Modifier = Modifier
 ) {
     val activeTypeface = basmalahQcfTypeface ?: qcfTypeface
+    val isPlayingAyah = activePlayingAyahKey?.first == 1 && activePlayingAyahKey.second == 1
     val isBookmarked = bookmark.surahId == 1 && bookmark.ayahNumberInSurah == 1
     val isInWirdPage = activeWirdSpan != null &&
         pageNumber in activeWirdSpan.fromPage..activeWirdSpan.toPage
@@ -1938,6 +2090,7 @@ private fun FatihaBasmalahAyahRow(
             activeWirdSpan.isWirdEndAyah(1, 1)
         )
     val wordBgColor = when {
+        isPlayingAyah -> primaryColor.copy(alpha = 0.24f)
         isBookmarked -> highlightColor
         isWirdEdge -> goldAccent.copy(alpha = 0.22f)
         isInWirdPage -> goldAccent.copy(alpha = 0.07f)
@@ -2044,6 +2197,7 @@ private fun FatihaBasmalahAyahRow(
                         pageNumber = pageNumber,
                         bookmark = bookmark,
                         activeWirdSpan = activeWirdSpan,
+                        activePlayingAyahKey = activePlayingAyahKey,
                         highlightColor = highlightColor,
                         goldAccent = goldAccent,
                         primaryColor = primaryColor,
@@ -2155,6 +2309,7 @@ private fun AyatListPageView(
     isTopBarVisible: Boolean,
     bookmark: QuranBookmark,
     activeWirdSpan: KhatmahWirdAyahSpan?,
+    activePlayingAyahKey: Pair<Int, Int>? = null,
     onOpenAyahDetail: (Ayah) -> Unit,
     onBookmarkAyah: (Ayah) -> Unit,
     basmalahQcfTypeface: Typeface? = null,
@@ -2202,6 +2357,9 @@ private fun AyatListPageView(
         }
     ) {
         items(page.ayahs, key = { it.globalNumber }) { ayah ->
+            val isPlayingAyah =
+                activePlayingAyahKey?.first == ayah.surahId &&
+                    activePlayingAyahKey.second == ayah.numberInSurah
             val isBookmarked =
                 bookmark.surahId == ayah.surahId && bookmark.ayahNumberInSurah == ayah.numberInSurah
             val isInWird = activeWirdSpan?.isAyahInWird(ayah.surahId, ayah.numberInSurah, ayah.page) == true
@@ -2231,13 +2389,19 @@ private fun AyatListPageView(
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = when {
+                    isPlayingAyah -> primaryColor.copy(alpha = 0.16f)
                     isBookmarked -> extendedColors.mushafHighlight
                     isInWird -> extendedColors.goldAccent.copy(alpha = 0.10f)
                     else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
                 },
                 border = BorderStroke(
-                    width = if (isBookmarked || isWirdStart || isWirdEnd) 1.5.dp else 0.8.dp,
+                    width = when {
+                        isPlayingAyah -> 2.dp
+                        isBookmarked || isWirdStart || isWirdEnd -> 1.5.dp
+                        else -> 0.8.dp
+                    },
                     color = when {
+                        isPlayingAyah -> primaryColor
                         isBookmarked -> primaryColor
                         isWirdStart || isWirdEnd -> extendedColors.goldAccent
                         isInWird -> extendedColors.goldAccent.copy(alpha = 0.45f)

@@ -56,42 +56,29 @@ data class AyahReciter(
     val id: String,
     val nameAr: String,
     val everyAyahFolder: String,
-    val alQuranCloudEdition: String
+    val alQuranCloudEdition: String,
+    val mp3QuranReadId: Int = 0,
+    val mp3QuranServerBase: String = ""
 ) {
-    fun buildPrimaryUrl(surahId: Int, ayahNumber: Int): String {
+    fun buildPrimaryUrl(surahId: Int, ayahNumber: Int): String? {
+        if (everyAyahFolder.isBlank()) return null
         val s = surahId.toString().padStart(3, '0')
         val a = ayahNumber.toString().padStart(3, '0')
         return "https://everyayah.com/data/$everyAyahFolder/$s$a.mp3"
     }
 
-    fun buildBackupUrl(globalAyahNumber: Int): String {
+    fun buildBackupUrl(globalAyahNumber: Int): String? {
+        if (alQuranCloudEdition.isBlank()) return null
         return "https://cdn.islamic.network/quran/audio/128/$alQuranCloudEdition/$globalAyahNumber.mp3"
+    }
+
+    fun buildSurahStreamUrl(surahId: Int): String? {
+        if (mp3QuranServerBase.isBlank()) return null
+        val padded = surahId.coerceIn(1, 114).toString().padStart(3, '0')
+        return "$mp3QuranServerBase/$padded.mp3"
     }
 }
 
-val AYAH_RECITERS = listOf(
-    AyahReciter(
-        id = "alafasy",
-        nameAr = "مشاري العفاسي",
-        everyAyahFolder = "Alafasy_128kbps",
-        alQuranCloudEdition = "ar.alafasy"
-    ),
-    AyahReciter(
-        id = "husary",
-        nameAr = "محمود خليل الحصري",
-        everyAyahFolder = "Husary_128kbps",
-        alQuranCloudEdition = "ar.husary"
-    ),
-    AyahReciter(
-        id = "minshawi",
-        nameAr = "محمد صديق المنشاوي",
-        everyAyahFolder = "Minshawy_Murattal_128kbps",
-        alQuranCloudEdition = "ar.minshawi"
-    ),
-    AyahReciter(
-        id = "abdulbasit",
-        nameAr = "عبد الباسط عبد الصمد",
-        everyAyahFolder = "Abdul_Basit_Murattal_192kbps",
-        alQuranCloudEdition = "ar.abdulbasitmurattal"
-    )
-)
+val AYAH_RECITERS: List<AyahReciter> by lazy {
+    OFFLINE_RECITERS.map { it.toAyahReciter() }
+}

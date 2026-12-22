@@ -176,6 +176,47 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           mkdir -p dist
+          VERSION_JSON_URL="https://eldanfapps.ai.studio/apps/com.aistudio.aldanaf.qrmpzk/version.json"
+          VERSION_ARGS="$(python3 - "$VERSION_JSON_URL" <<'PY'
+          import json, re, sys, urllib.request
+
+          gradle_code = 5
+          gradle_name = "1.1"
+          try:
+              with open("app/build.gradle.kts", "r", encoding="utf-8") as f:
+                  text = f.read()
+              m_code = re.search(r"versionCode\s*=\s*.*?(\d+)\s*$", text, re.MULTILINE)
+              m_name = re.search(r'versionName\s*=\s*.*?"([^"]+)"\s*$', text, re.MULTILINE)
+              if m_code:
+                  gradle_code = int(m_code.group(1))
+              if m_name:
+                  gradle_name = m_name.group(1).strip()
+          except Exception as exc:
+              print(f"Warning: could not parse app/build.gradle.kts: {exc}", file=sys.stderr)
+
+          final_code = gradle_code
+          final_name = gradle_name
+          try:
+              req = urllib.request.Request(sys.argv[1], headers={"User-Agent": "AlDanafCI/1.0"})
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  payload = json.loads(resp.read().decode("utf-8"))
+              remote_code = int(payload.get("versionCode") or 0)
+              remote_name = str(payload.get("versionName") or "").strip()
+              if remote_code > final_code:
+                  final_code = remote_code
+                  if remote_name:
+                      final_name = remote_name
+              elif remote_code == final_code and remote_name:
+                  final_name = remote_name
+              print(f"Remote version.json -> code={remote_code}, name={remote_name}; using code={final_code}, name={final_name}", file=sys.stderr)
+          except Exception as exc:
+              print(f"Warning: could not fetch remote version.json ({exc}); falling back to Gradle version code={final_code}, name={final_name}", file=sys.stderr)
+
+          print(f"-PappVersionCode={final_code} -PappVersionName={final_name}")
+          PY
+          )"
+          echo "Resolved release version flags: ${VERSION_ARGS}"
+
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ]; then
             printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > my-upload-key.jks
             export KEYSTORE_PATH="${PWD}/my-upload-key.jks"
@@ -286,7 +327,7 @@ jobs:
           GRADLE
 
             env KEYSTORE_PATH="$KEYSTORE_PATH" STORE_PASSWORD="$STORE_PASSWORD" KEY_PASSWORD="$KEY_PASSWORD" \
-              ./gradlew :app:assembleRelease --init-script /tmp/sign_diag.init.gradle --no-daemon --console=plain
+              ./gradlew :app:assembleRelease $VERSION_ARGS --init-script /tmp/sign_diag.init.gradle --no-daemon --console=plain
             rm -f /tmp/sign_diag.init.gradle
             cp app/build/outputs/apk/release/app-release.apk dist/AlDanaf-release.apk
           elif [ "${{ inputs.build_type }}" = "release" ] || [ "${{ inputs.build_type }}" = "both" ]; then
@@ -298,7 +339,7 @@ jobs:
               -storepass "$STORE_PASSWORD" -alias upload -keypass "$KEY_PASSWORD" \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=AlDanaf,O=AlDanaf,C=EG"
-            ./gradlew :app:assembleRelease --no-daemon --console=plain
+            ./gradlew :app:assembleRelease $VERSION_ARGS --no-daemon --console=plain
             cp app/build/outputs/apk/release/app-release.apk dist/AlDanaf-release.apk
           else
             echo "Skipping Release APK because KEYSTORE_BASE64 / STORE_PASSWORD secrets are not set."
