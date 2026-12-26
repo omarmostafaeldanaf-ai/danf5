@@ -115,7 +115,10 @@ fun ShareCardPreviewSheetContent(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "اختر تصميم البطاقة وشاركها كصورة عالية الجودة",
+                    text = when (payload) {
+                        is ShareCardPayload.AyahCard -> "بطاقة قرآنية بخط مصحف المدينة • اختر التصميم المناسب"
+                        is ShareCardPayload.HadithCard -> "بطاقة حديث نبوي بخط نسخ مميز • اختر التصميم المناسب"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -144,7 +147,7 @@ fun ShareCardPreviewSheetContent(
                         if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
                     ),
                     modifier = Modifier
-                        .heightIn(min = 44.dp)
+                        .heightIn(min = 48.dp)
                         .clip(CircleShape)
                         .clickable { selectedTheme = cardTheme }
                         .testTag("share_card_theme_${cardTheme.id}")

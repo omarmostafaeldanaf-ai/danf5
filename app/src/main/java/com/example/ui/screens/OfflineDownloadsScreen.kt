@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.OfflinePin
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
@@ -47,7 +48,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.local.formatAudioDurationAr
 import com.example.data.model.OFFLINE_RECITERS
 import com.example.data.model.OfflineReciter
 import com.example.data.model.Surah
@@ -80,10 +81,12 @@ import kotlin.math.roundToInt
 @Composable
 fun OfflineDownloadsScreen(
     viewModel: MainViewModel,
+    onOpenPlayer: () -> Unit,
     onBack: () -> Unit
 ) {
     val selectedReciterId by viewModel.selectedOfflineReciterId.collectAsStateWithLifecycle()
     val downloadStatuses by viewModel.downloadStatuses.collectAsStateWithLifecycle()
+    val savedPositions by viewModel.savedOfflinePositions.collectAsStateWithLifecycle()
     val batchState by viewModel.fullMushafBatchState.collectAsStateWithLifecycle()
     val playbackState by viewModel.offlinePlaybackState.collectAsStateWithLifecycle()
     val isQuranLoaded by viewModel.isQuranLoaded.collectAsStateWithLifecycle()
@@ -127,12 +130,6 @@ fun OfflineDownloadsScreen(
                 2 -> st is SurahDownloadStatus.Downloading
                 else -> true
             }
-        }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            viewModel.stopOfflineSurahPlayback()
         }
     }
 
@@ -528,7 +525,7 @@ fun OfflineDownloadsScreen(
             }
         }
 
-        // Active Playback Mini-Card
+        // Active Playback Mini-Card (tap to open full player screen)
         if (playbackState.surahId != null) {
             Spacer(modifier = Modifier.height(8.dp))
             Surface(
@@ -538,13 +535,16 @@ fun OfflineDownloadsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .clickable(onClick = onOpenPlayer)
+                    .testTag("offline_mini_player_card")
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -556,10 +556,21 @@ fun OfflineDownloadsScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = playbackState.errorMessage ?: when {
-                                playbackState.isBuffering -> "جاري التشغيل..."
-                                playbackState.isOfflineFile -> "يعمل الآن من الذاكرة بدون إنترنت"
-                                else -> "تشغيل عبر الإنترنت"
+                            text = playbackState.errorMessage ?: buildString {
+                                if (playbackState.durationMs > 0L) {
+                                    append(formatAudioDurationAr(playbackState.positionMs))
+                                    append(" / ")
+                                    append(formatAudioDurationAr(playbackState.durationMs))
+                                    append(" • ")
+                                }
+                                append(
+                                    when {
+                                        playbackState.isBuffering -> "جاري التحميل..."
+                                        playbackState.isPlaying -> if (playbackState.isOfflineFile) "بدون إنترنت" else "يعمل الآن"
+                                        playbackState.hasEnded -> "انتهت السورة"
+                                        else -> "متوقف مؤقتاً"
+                                    }
+                                )
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = if (playbackState.errorMessage != null) {
@@ -569,7 +580,20 @@ fun OfflineDownloadsScreen(
                             }
                         )
                     }
-                    IconButton(onClick = { viewModel.stopOfflineSurahPlayback() }) {
+                    IconButton(
+                        onClick = { viewModel.togglePlayPauseOfflineSurah() },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (playbackState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = if (playbackState.isPlaying) "إيقاف مؤقت" else "استئناف التلاوة",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                    IconButton(
+                        onClick = { viewModel.stopOfflineSurahPlayback(saveProgress = true) },
+                        modifier = Modifier.size(48.dp)
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Stop,
                             contentDescription = "إيقاف التلاوة",
@@ -608,18 +632,28 @@ fun OfflineDownloadsScreen(
                 items(filteredSurahs, key = { it.id }) { surah ->
                     val statusKey = viewModel.offlineRecitationRepo.keyFor(selectedReciter.id, surah.id)
                     val status = downloadStatuses[statusKey] ?: SurahDownloadStatus.NotDownloaded
-                    val isPlayingThis = playbackState.reciterId == selectedReciter.id &&
-                        playbackState.surahId == surah.id &&
-                        (playbackState.isPlaying || playbackState.isBuffering)
+                    val savedMs = savedPositions[statusKey] ?: 0L
+                    val isCurrentSurah = playbackState.reciterId == selectedReciter.id &&
+                        playbackState.surahId == surah.id
+                    val isPlayingThis = isCurrentSurah && (playbackState.isPlaying || playbackState.isBuffering)
 
                     OfflineSurahRowCard(
                         surah = surah,
                         reciter = selectedReciter,
                         status = status,
+                        savedPositionMs = savedMs,
                         isPlayingThis = isPlayingThis,
                         isBufferingThis = isPlayingThis && playbackState.isBuffering,
-                        onTogglePlay = {
-                            viewModel.toggleOfflineSurahPlayback(selectedReciter, surah.id, surah.name)
+                        onOpenPlayer = {
+                            viewModel.openAndPlayOfflineSurah(
+                                reciter = selectedReciter,
+                                surahId = surah.id,
+                                surahName = surah.name,
+                                revelationTypeAr = surah.revelationTypeAr,
+                                ayahCount = surah.ayahs.size,
+                                autoPlayIfLoaded = !isCurrentSurah || !playbackState.isPlaying
+                            )
+                            onOpenPlayer()
                         },
                         onDownload = { viewModel.downloadSurahForReciter(selectedReciter, surah.id) },
                         onCancel = { viewModel.cancelSurahDownload(selectedReciter.id, surah.id) },
@@ -664,9 +698,10 @@ private fun OfflineSurahRowCard(
     surah: Surah,
     reciter: OfflineReciter,
     status: SurahDownloadStatus,
+    savedPositionMs: Long,
     isPlayingThis: Boolean,
     isBufferingThis: Boolean,
-    onTogglePlay: () -> Unit,
+    onOpenPlayer: () -> Unit,
     onDownload: () -> Unit,
     onCancel: () -> Unit,
     onDelete: () -> Unit
@@ -677,7 +712,9 @@ private fun OfflineSurahRowCard(
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(
             1.dp,
-            if (status is SurahDownloadStatus.Downloaded) {
+            if (isPlayingThis) {
+                MaterialTheme.colorScheme.primary
+            } else if (status is SurahDownloadStatus.Downloaded) {
                 MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
             } else {
                 MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
@@ -685,6 +722,8 @@ private fun OfflineSurahRowCard(
         ),
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onOpenPlayer)
             .testTag("offline_surah_card_${surah.id}")
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
@@ -748,31 +787,45 @@ private fun OfflineSurahRowCard(
                             MaterialTheme.colorScheme.onSurfaceVariant
                         }
                     )
+                    if (savedPositionMs >= 2_000L && status !is SurahDownloadStatus.Downloading) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "متابعة من ${formatAudioDurationAr(savedPositionMs)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = extendedColors.goldAccent,
+                            modifier = Modifier.testTag("offline_resume_hint_${surah.id}")
+                        )
+                    }
                 }
 
-                // Play / Stop Button
+                // Open Player / Play Button
                 Surface(
                     shape = CircleShape,
                     color = if (isPlayingThis) {
-                        MaterialTheme.colorScheme.errorContainer
+                        MaterialTheme.colorScheme.primary
                     } else {
                         MaterialTheme.colorScheme.surfaceContainerHigh
                     },
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .clickable(onClick = onTogglePlay)
+                        .clickable(onClick = onOpenPlayer)
                         .testTag("offline_play_${surah.id}")
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         if (isBufferingThis) {
-                            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
                         } else {
                             Icon(
-                                imageVector = if (isPlayingThis) Icons.Default.Stop else Icons.Default.PlayArrow,
-                                contentDescription = if (isPlayingThis) "إيقاف" else "تشغيل",
+                                imageVector = if (isPlayingThis) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = if (isPlayingThis) "فتح المشغل (جاري التشغيل)" else "تشغيل وفتح المشغل",
                                 tint = if (isPlayingThis) {
-                                    MaterialTheme.colorScheme.onErrorContainer
+                                    MaterialTheme.colorScheme.onPrimary
                                 } else {
                                     MaterialTheme.colorScheme.primary
                                 }

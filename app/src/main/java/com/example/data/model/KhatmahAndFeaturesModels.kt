@@ -394,6 +394,26 @@ enum class ShareCardTheme(
         accentHex = 0xFFD4AF37,
         textHex = 0xFFFAF4E4,
         mutedHex = 0xFFC4B68E
+    ),
+    ANDALUS_TEAL(
+        id = "andalus_teal",
+        titleAr = "فيروز أندلسي",
+        bgTopHex = 0xFFECF6F4,
+        bgBottomHex = 0xFFD8EBE7,
+        cardHex = 0xFFFBFDFC,
+        accentHex = 0xFF0E6B64,
+        textHex = 0xFF102422,
+        mutedHex = 0xFF47605D
+    ),
+    ROYAL_NAVY(
+        id = "royal_navy",
+        titleAr = "كحلي ملكي",
+        bgTopHex = 0xFF060C1A,
+        bgBottomHex = 0xFF0F1D3A,
+        cardHex = 0xFF0C1528,
+        accentHex = 0xFFE5BD52,
+        textHex = 0xFFF0F4FC,
+        mutedHex = 0xFF9FB0CE
     )
 }
 

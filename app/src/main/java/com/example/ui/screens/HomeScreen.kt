@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Pause
@@ -107,8 +108,9 @@ import com.example.ui.components.PillButton
 import com.example.ui.components.ShareCardPreviewSheetContent
 import com.example.ui.components.floatingNavBottomPadding
 import com.example.ui.theme.AmiriFontFamily
-import com.example.ui.theme.AmiriQuranFontFamily
+import com.example.ui.theme.HadithFontFamily
 import com.example.ui.theme.LocalAlDanafColors
+import com.example.ui.theme.UthmanicHafsFontFamily
 import com.example.widget.PrayerTimesWidgetReceiver
 import java.util.Calendar
 
@@ -545,20 +547,21 @@ fun HomeScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // 3. 8-Pillar Quick Islamic Portal Grid (4 x 2)
+        // 3. 9-Pillar Quick Islamic Portal Grid (3 x 3)
         val quickDock = remember {
             listOf(
                 HomeQuickDockItem("المصحف", Icons.Default.MenuBook, AppRoutes.QURAN, "dock_quran", true),
+                HomeQuickDockItem("التسميع", Icons.Default.Mic, AppRoutes.TASMEE, "dock_tasmee", true),
                 HomeQuickDockItem("الختمة", Icons.Default.TrackChanges, AppRoutes.KHATMAH, "dock_khatmah"),
                 HomeQuickDockItem("الأحاديث", Icons.Default.LibraryBooks, AppRoutes.HADITH, "dock_hadith"),
-                HomeQuickDockItem("التقويم", Icons.Default.CalendarMonth, AppRoutes.HIJRI_CALENDAR, "dock_calendar"),
-                HomeQuickDockItem("أوفلاين", Icons.Default.CloudDownload, AppRoutes.OFFLINE_DOWNLOADS, "dock_offline"),
                 HomeQuickDockItem("الأذكار", Icons.Default.AutoAwesome, AppRoutes.ADHKAR, "dock_adhkar"),
                 HomeQuickDockItem("الراديو", Icons.Default.Radio, AppRoutes.RADIO, "dock_radio"),
+                HomeQuickDockItem("أوفلاين", Icons.Default.CloudDownload, AppRoutes.OFFLINE_DOWNLOADS, "dock_offline"),
+                HomeQuickDockItem("التقويم", Icons.Default.CalendarMonth, AppRoutes.HIJRI_CALENDAR, "dock_calendar"),
                 HomeQuickDockItem("القبلة", Icons.Default.Explore, AppRoutes.QIBLA, "dock_qibla")
             )
         }
-        val dockColumns = if (isCramped) 2 else 4
+        val dockColumns = if (isCramped) 2 else 3
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -799,9 +802,9 @@ fun HomeScreen(
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(
                             text = bookmark.snippet,
-                            fontFamily = AmiriQuranFontFamily,
-                            fontSize = 20.sp,
-                            lineHeight = 34.sp,
+                            fontFamily = UthmanicHafsFontFamily,
+                            fontSize = 21.sp,
+                            lineHeight = 36.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             color = MaterialTheme.colorScheme.onBackground
@@ -999,9 +1002,9 @@ fun HomeScreen(
                     ) {
                         Text(
                             text = dailyInspiration.mainTextAr,
-                            fontFamily = AmiriQuranFontFamily,
-                            fontSize = 21.sp,
-                            lineHeight = 35.sp,
+                            fontFamily = if (dailyInspiration.isQuran) UthmanicHafsFontFamily else HadithFontFamily,
+                            fontSize = if (dailyInspiration.isQuran) 22.sp else 23.sp,
+                            lineHeight = if (dailyInspiration.isQuran) 38.sp else 40.sp,
                             textAlign = TextAlign.Center,
                             color = MaterialTheme.colorScheme.onBackground,
                             modifier = Modifier.fillMaxWidth()
@@ -1288,6 +1291,7 @@ fun HomeScreen(
             downloadedSurahsCount = downloadedSurahsCount,
             muezzinName = settings.selectedSheikh.nameAr,
             cityName = settings.location.cityName.substringBefore("،"),
+            onOpenTasmee = { onNavigate(AppRoutes.TASMEE) },
             onOpenOfflineDownloads = { onNavigate(AppRoutes.OFFLINE_DOWNLOADS) },
             onOpenAdhan = { onNavigate(AppRoutes.ADHAN) },
             onPinWidget = {

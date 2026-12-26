@@ -28,6 +28,11 @@ val UthmanicHafsFontFamily = FontFamily(
     Font(R.font.uthmanic_hafs, FontWeight.Normal)
 )
 
+val HadithFontFamily = FontFamily(
+    Font(R.font.scheherazade_new, FontWeight.Normal),
+    Font(R.font.scheherazade_new, FontWeight.Bold)
+)
+
 val SurahNamesFontFamily = FontFamily(
     Font(R.font.sura_names, FontWeight.Normal)
 )

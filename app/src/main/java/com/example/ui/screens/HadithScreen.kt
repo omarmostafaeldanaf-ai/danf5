@@ -84,7 +84,7 @@ import com.example.ui.MainViewModel
 import com.example.ui.components.ShareCardPreviewSheetContent
 import com.example.ui.components.floatingNavBottomPadding
 import com.example.ui.theme.AmiriFontFamily
-import com.example.ui.theme.AmiriQuranFontFamily
+import com.example.ui.theme.HadithFontFamily
 import com.example.ui.theme.LocalAlDanafColors
 
 private val SUGGESTED_HADITH_TOPICS = listOf(
@@ -504,9 +504,9 @@ private fun HadithClusterCard(
             ) {
                 Text(
                     text = cluster.coreMatnAr,
-                    fontFamily = AmiriQuranFontFamily,
-                    fontSize = 19.sp,
-                    lineHeight = 32.sp,
+                    fontFamily = HadithFontFamily,
+                    fontSize = 21.sp,
+                    lineHeight = 36.sp,
                     maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onBackground,
@@ -649,9 +649,9 @@ private fun HadithEncyclopediaDetailSheet(
         ) {
             Text(
                 text = cluster.coreMatnAr,
-                fontFamily = AmiriQuranFontFamily,
-                fontSize = 22.sp,
-                lineHeight = 38.sp,
+                fontFamily = HadithFontFamily,
+                fontSize = 24.sp,
+                lineHeight = 42.sp,
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.padding(16.dp)
             )
@@ -920,9 +920,9 @@ private fun HadithNarrationDetailCard(
             ) {
                 Text(
                     text = narration.matnAr,
-                    fontFamily = AmiriQuranFontFamily,
-                    fontSize = 18.sp,
-                    lineHeight = 31.sp,
+                    fontFamily = HadithFontFamily,
+                    fontSize = 20.sp,
+                    lineHeight = 35.sp,
                     color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.padding(12.dp)
                 )

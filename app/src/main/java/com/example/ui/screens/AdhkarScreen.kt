@@ -95,8 +95,21 @@ import com.example.ui.components.RealisticMovingBeadsSabha
 import com.example.ui.components.SabhaMaterialStyle
 import com.example.ui.components.floatingNavBottomPadding
 import com.example.ui.theme.AmiriFontFamily
-import com.example.ui.theme.AmiriQuranFontFamily
+import com.example.ui.theme.HadithFontFamily
 import com.example.ui.theme.LocalAlDanafColors
+import com.example.ui.theme.UthmanicHafsFontFamily
+
+private fun isQuranicDhikr(dhikr: DhikrItem): Boolean {
+    val t = dhikr.titleAr
+    val s = dhikr.sourceAr
+    return t.contains("آية الكرسي") ||
+        t.contains("سورة ") ||
+        t.contains("الإخلاص") ||
+        t.contains("الفلق") ||
+        t.contains("الناس") ||
+        s.contains("القرآن الكريم") ||
+        s.contains("سورة ")
+}
 
 @Composable
 fun AdhkarScreen(
@@ -730,11 +743,12 @@ private fun DhikrInteractiveCard(
                 border = BorderStroke(1.dp, colors.mushafFrame.copy(alpha = 0.2f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
+                val dhikrIsQuran = remember(dhikr.id) { isQuranicDhikr(dhikr) }
                 Text(
                     text = dhikr.textAr,
-                    fontFamily = AmiriQuranFontFamily,
-                    fontSize = textSizeSp.sp,
-                    lineHeight = (textSizeSp * 1.72f).sp,
+                    fontFamily = if (dhikrIsQuran) UthmanicHafsFontFamily else HadithFontFamily,
+                    fontSize = (if (dhikrIsQuran) textSizeSp else textSizeSp + 2f).sp,
+                    lineHeight = (textSizeSp * if (dhikrIsQuran) 1.78f else 1.82f).sp,
                     color = MaterialTheme.colorScheme.onBackground,
                     textAlign = TextAlign.Start,
                     modifier = Modifier.padding(14.dp)
@@ -840,8 +854,8 @@ private fun DigitalTasbeehContent(
                 ) {
                     Text(
                         text = activePhrase.textAr,
-                        fontFamily = AmiriQuranFontFamily,
-                        fontSize = 23.sp,
+                        fontFamily = HadithFontFamily,
+                        fontSize = 26.sp,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onBackground

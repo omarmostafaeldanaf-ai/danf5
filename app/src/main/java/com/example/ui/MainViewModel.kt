@@ -128,9 +128,15 @@ data class OfflineSurahPlaybackState(
     val surahId: Int? = null,
     val surahName: String = "",
     val reciterName: String = "",
+    val revelationTypeAr: String = "",
+    val ayahCount: Int = 0,
     val isOfflineFile: Boolean = false,
     val isBuffering: Boolean = false,
     val isPlaying: Boolean = false,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val isResumedFromSaved: Boolean = false,
+    val hasEnded: Boolean = false,
     val errorMessage: String? = null
 )
 
@@ -227,6 +233,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var ayahExoPlayer: ExoPlayer? = null
     private var ayahClipMonitorJob: Job? = null
     private var offlineSurahExoPlayer: ExoPlayer? = null
+    private var offlinePlaybackTickerJob: Job? = null
     private var recitationExoPlayer: ExoPlayer? = null
     private var recitationPollJob: Job? = null
     private var recitationTimingsJob: Job? = null
@@ -246,6 +253,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val downloadStatuses: StateFlow<Map<String, SurahDownloadStatus>> = offlineRecitationRepo.statuses
     val fullMushafBatchState: StateFlow<FullMushafBatchState> = offlineRecitationRepo.batchState
+    val savedOfflinePositions: StateFlow<Map<String, Long>> = offlineRecitationRepo.savedPositions
 
     val settings: StateFlow<AppSettings> = settingsRepo.settingsFlow.stateIn(
         scope = viewModelScope,
@@ -1539,14 +1547,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteDownloadedSurah(reciterId: String, surahId: Int) {
         val playing = _offlinePlaybackState.value
         if (playing.reciterId == reciterId && playing.surahId == surahId) {
-            stopOfflineSurahPlayback()
+            stopOfflineSurahPlayback(saveProgress = false)
         }
         offlineRecitationRepo.deleteSurah(reciterId, surahId)
     }
 
     fun deleteAllDownloadedForReciter(reciterId: String) {
         if (_offlinePlaybackState.value.reciterId == reciterId) {
-            stopOfflineSurahPlayback()
+            stopOfflineSurahPlayback(saveProgress = false)
         }
         offlineRecitationRepo.deleteAllForReciter(reciterId)
     }
@@ -1811,14 +1819,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleOfflineSurahPlayback(reciter: OfflineReciter, surahId: Int, surahName: String) {
         val current = _offlinePlaybackState.value
-        if (current.reciterId == reciter.id && current.surahId == surahId &&
-            (current.isPlaying || current.isBuffering)
+        if (current.reciterId == reciter.id && current.surahId == surahId && offlineSurahExoPlayer != null) {
+            togglePlayPauseOfflineSurah()
+            return
+        }
+        openAndPlayOfflineSurah(reciter = reciter, surahId = surahId, surahName = surahName)
+    }
+
+    fun openAndPlayOfflineSurah(
+        reciter: OfflineReciter,
+        surahId: Int,
+        surahName: String,
+        revelationTypeAr: String = "",
+        ayahCount: Int = 0,
+        autoPlayIfLoaded: Boolean = true
+    ) {
+        val current = _offlinePlaybackState.value
+        val existingPlayer = offlineSurahExoPlayer
+        if (current.reciterId == reciter.id && current.surahId == surahId && existingPlayer != null &&
+            current.errorMessage == null
         ) {
-            stopOfflineSurahPlayback()
+            if (autoPlayIfLoaded && !existingPlayer.isPlaying) {
+                if (current.hasEnded) {
+                    existingPlayer.seekTo(0L)
+                    _offlinePlaybackState.value = current.copy(hasEnded = false, positionMs = 0L, isResumedFromSaved = false)
+                }
+                existingPlayer.playWhenReady = true
+                startOfflinePlaybackTicker(reciter.id, surahId)
+            }
             return
         }
 
-        stopOfflineSurahPlayback()
+        stopOfflineSurahPlayback(saveProgress = true)
         stopQuranRecitation()
         stopSingleAyahAudio()
         stopSheikhPreview()
@@ -1828,6 +1860,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val localFile = offlineRecitationRepo.getDownloadedFile(reciter.id, surahId)
+        val savedPositionMs = offlineRecitationRepo.getSavedPlaybackPosition(reciter.id, surahId)
         val uris = if (localFile != null) {
             listOf(Uri.fromFile(localFile))
         } else {
@@ -1837,6 +1870,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     surahId = surahId,
                     surahName = surahName,
                     reciterName = reciter.nameAr,
+                    revelationTypeAr = revelationTypeAr,
+                    ayahCount = ayahCount,
+                    positionMs = savedPositionMs,
+                    isResumedFromSaved = savedPositionMs > 0L,
                     errorMessage = "قم بتحميل السورة أولاً أو اتصل بالإنترنت لتشغيلها"
                 )
                 return
@@ -1849,13 +1886,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             surahId = surahId,
             surahName = surahName,
             reciterName = reciter.nameAr,
+            revelationTypeAr = revelationTypeAr,
+            ayahCount = ayahCount,
             isOfflineFile = localFile != null,
-            isBuffering = localFile == null,
-            isPlaying = localFile != null
+            isBuffering = true,
+            isPlaying = false,
+            positionMs = savedPositionMs,
+            isResumedFromSaved = savedPositionMs > 0L
         )
 
         val started = runCatching {
             var idx = 0
+            var verifiedSavedClamp = false
             val player = ExoPlayerHelper.buildAudioPlayer(
                 context = getApplication(),
                 usage = C.USAGE_MEDIA,
@@ -1864,28 +1906,71 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             offlineSurahExoPlayer = player
             player.addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (_offlinePlaybackState.value.surahId != surahId || _offlinePlaybackState.value.reciterId != reciter.id) {
+                        return
+                    }
                     when (playbackState) {
                         Player.STATE_BUFFERING -> {
                             _offlinePlaybackState.value = _offlinePlaybackState.value.copy(isBuffering = true)
                         }
                         Player.STATE_READY -> {
+                            val dur = player.duration.takeIf { it > 0L } ?: 0L
+                            var curPos = player.currentPosition.coerceAtLeast(0L)
+                            if (!verifiedSavedClamp && dur > 0L) {
+                                verifiedSavedClamp = true
+                                if (savedPositionMs >= dur - 1_000L) {
+                                    offlineRecitationRepo.clearPlaybackPosition(reciter.id, surahId)
+                                    player.seekTo(0L)
+                                    curPos = 0L
+                                    _offlinePlaybackState.value = _offlinePlaybackState.value.copy(
+                                        isResumedFromSaved = false
+                                    )
+                                }
+                            }
                             _offlinePlaybackState.value = _offlinePlaybackState.value.copy(
                                 isBuffering = false,
-                                isPlaying = true,
+                                isPlaying = player.isPlaying,
+                                durationMs = dur,
+                                positionMs = if (dur > 0L) curPos.coerceAtMost(dur) else curPos,
                                 errorMessage = null
                             )
+                            startOfflinePlaybackTicker(reciter.id, surahId)
                         }
-                        Player.STATE_ENDED -> stopOfflineSurahPlayback()
+                        Player.STATE_ENDED -> {
+                            offlinePlaybackTickerJob?.cancel()
+                            offlineRecitationRepo.clearPlaybackPosition(reciter.id, surahId)
+                            runCatching {
+                                player.playWhenReady = false
+                                player.seekTo(0L)
+                            }
+                            _offlinePlaybackState.value = _offlinePlaybackState.value.copy(
+                                isPlaying = false,
+                                isBuffering = false,
+                                positionMs = 0L,
+                                isResumedFromSaved = false,
+                                hasEnded = true
+                            )
+                        }
                         Player.STATE_IDLE -> Unit
                     }
                 }
 
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    if (_offlinePlaybackState.value.surahId == surahId) {
+                    if (_offlinePlaybackState.value.surahId == surahId && _offlinePlaybackState.value.reciterId == reciter.id) {
+                        val dur = player.duration.takeIf { it > 0L } ?: _offlinePlaybackState.value.durationMs
+                        val pos = player.currentPosition.coerceAtLeast(0L)
                         _offlinePlaybackState.value = _offlinePlaybackState.value.copy(
                             isPlaying = isPlaying,
-                            isBuffering = if (isPlaying) false else _offlinePlaybackState.value.isBuffering
+                            isBuffering = if (isPlaying) false else _offlinePlaybackState.value.isBuffering,
+                            positionMs = if (dur > 0L) pos.coerceAtMost(dur) else pos,
+                            durationMs = dur,
+                            hasEnded = if (isPlaying) false else _offlinePlaybackState.value.hasEnded
                         )
+                        if (isPlaying) {
+                            startOfflinePlaybackTicker(reciter.id, surahId)
+                        } else if (!_offlinePlaybackState.value.hasEnded) {
+                            offlineRecitationRepo.savePlaybackPosition(reciter.id, surahId, pos, dur)
+                        }
                     }
                 }
 
@@ -1893,10 +1978,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     idx++
                     if (idx < uris.size) {
                         runCatching {
-                            player.setMediaItem(MediaItem.fromUri(uris[idx]))
+                            player.setMediaItem(MediaItem.fromUri(uris[idx]), savedPositionMs)
                             player.prepare()
                             player.playWhenReady = true
                         }.onFailure {
+                            offlinePlaybackTickerJob?.cancel()
                             _offlinePlaybackState.value = _offlinePlaybackState.value.copy(
                                 isBuffering = false,
                                 isPlaying = false,
@@ -1904,6 +1990,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             )
                         }
                     } else {
+                        offlinePlaybackTickerJob?.cancel()
                         _offlinePlaybackState.value = _offlinePlaybackState.value.copy(
                             isBuffering = false,
                             isPlaying = false,
@@ -1913,9 +2000,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             })
 
-            player.setMediaItem(MediaItem.fromUri(uris.first()))
+            player.setMediaItem(MediaItem.fromUri(uris.first()), savedPositionMs)
             player.prepare()
             player.playWhenReady = true
+            startOfflinePlaybackTicker(reciter.id, surahId)
             true
         }.getOrDefault(false)
 
@@ -1925,15 +2013,149 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 surahId = surahId,
                 surahName = surahName,
                 reciterName = reciter.nameAr,
+                revelationTypeAr = revelationTypeAr,
+                ayahCount = ayahCount,
+                positionMs = savedPositionMs,
+                isResumedFromSaved = savedPositionMs > 0L,
                 errorMessage = "تعذر تهيئة مشغل التلاوة"
             )
         }
     }
 
-    fun stopOfflineSurahPlayback() {
+    fun togglePlayPauseOfflineSurah() {
+        val current = _offlinePlaybackState.value
+        val player = offlineSurahExoPlayer
+        val reciterId = current.reciterId
+        val surahId = current.surahId
+        if (player == null || reciterId == null || surahId == null || current.errorMessage != null) {
+            if (reciterId != null && surahId != null) {
+                val reciter = OFFLINE_RECITERS.firstOrNull { it.id == reciterId } ?: OFFLINE_RECITERS.first()
+                openAndPlayOfflineSurah(
+                    reciter = reciter,
+                    surahId = surahId,
+                    surahName = current.surahName,
+                    revelationTypeAr = current.revelationTypeAr,
+                    ayahCount = current.ayahCount
+                )
+            }
+            return
+        }
+
+        if (player.isPlaying) {
+            val dur = player.duration.takeIf { it > 0L } ?: current.durationMs
+            val pos = player.currentPosition.coerceAtLeast(0L)
+            player.pause()
+            offlinePlaybackTickerJob?.cancel()
+            offlineRecitationRepo.savePlaybackPosition(reciterId, surahId, pos, dur)
+            _offlinePlaybackState.value = current.copy(
+                isPlaying = false,
+                isBuffering = false,
+                positionMs = if (dur > 0L) pos.coerceAtMost(dur) else pos,
+                durationMs = dur
+            )
+        } else {
+            if (current.hasEnded || player.playbackState == Player.STATE_ENDED) {
+                player.seekTo(0L)
+                _offlinePlaybackState.value = current.copy(
+                    hasEnded = false,
+                    positionMs = 0L,
+                    isResumedFromSaved = false
+                )
+            }
+            player.playWhenReady = true
+            player.play()
+            startOfflinePlaybackTicker(reciterId, surahId)
+        }
+    }
+
+    fun seekOfflineSurahTo(positionMs: Long) {
+        val current = _offlinePlaybackState.value
+        val reciterId = current.reciterId ?: return
+        val surahId = current.surahId ?: return
+        val player = offlineSurahExoPlayer ?: return
+        val dur = player.duration.takeIf { it > 0L } ?: current.durationMs
+        val target = if (dur > 0L) positionMs.coerceIn(0L, dur) else positionMs.coerceAtLeast(0L)
+        runCatching { player.seekTo(target) }
+        offlineRecitationRepo.savePlaybackPosition(reciterId, surahId, target, dur)
+        _offlinePlaybackState.value = current.copy(
+            positionMs = target,
+            durationMs = dur,
+            hasEnded = false,
+            isResumedFromSaved = false
+        )
+    }
+
+    fun skipOfflineSurahBy(deltaMs: Long) {
+        val current = _offlinePlaybackState.value
+        val playerPos = offlineSurahExoPlayer?.currentPosition?.takeIf { it >= 0L } ?: current.positionMs
+        seekOfflineSurahTo(playerPos + deltaMs)
+    }
+
+    fun restartOfflineSurah() {
+        val current = _offlinePlaybackState.value
+        val reciterId = current.reciterId ?: return
+        val surahId = current.surahId ?: return
+        offlineRecitationRepo.clearPlaybackPosition(reciterId, surahId)
+        val player = offlineSurahExoPlayer
+        if (player == null) {
+            val reciter = OFFLINE_RECITERS.firstOrNull { it.id == reciterId } ?: OFFLINE_RECITERS.first()
+            openAndPlayOfflineSurah(reciter, surahId, current.surahName, current.revelationTypeAr, current.ayahCount)
+            return
+        }
         runCatching {
-            offlineSurahExoPlayer?.stop()
-            offlineSurahExoPlayer?.release()
+            player.seekTo(0L)
+            player.playWhenReady = true
+            player.play()
+        }
+        _offlinePlaybackState.value = current.copy(
+            positionMs = 0L,
+            hasEnded = false,
+            isResumedFromSaved = false,
+            isPlaying = true
+        )
+        startOfflinePlaybackTicker(reciterId, surahId)
+    }
+
+    private fun startOfflinePlaybackTicker(reciterId: String, surahId: Int) {
+        offlinePlaybackTickerJob?.cancel()
+        offlinePlaybackTickerJob = viewModelScope.launch {
+            var tickCount = 0
+            while (true) {
+                val player = offlineSurahExoPlayer ?: break
+                val state = _offlinePlaybackState.value
+                if (state.reciterId != reciterId || state.surahId != surahId) break
+                val dur = player.duration.takeIf { it > 0L } ?: state.durationMs
+                val pos = player.currentPosition.coerceAtLeast(0L)
+                val clampedPos = if (dur > 0L) pos.coerceAtMost(dur) else pos
+                if (clampedPos != state.positionMs || dur != state.durationMs) {
+                    _offlinePlaybackState.value = state.copy(
+                        positionMs = clampedPos,
+                        durationMs = dur,
+                        isPlaying = player.isPlaying
+                    )
+                }
+                tickCount++
+                if (player.isPlaying && tickCount % 8 == 0) {
+                    offlineRecitationRepo.savePlaybackPosition(reciterId, surahId, clampedPos, dur)
+                }
+                delay(250L)
+            }
+        }
+    }
+
+    fun stopOfflineSurahPlayback(saveProgress: Boolean = true) {
+        offlinePlaybackTickerJob?.cancel()
+        offlinePlaybackTickerJob = null
+        val current = _offlinePlaybackState.value
+        val player = offlineSurahExoPlayer
+        if (saveProgress && !current.hasEnded && current.reciterId != null && current.surahId != null) {
+            val dur = player?.duration?.takeIf { it > 0L } ?: current.durationMs
+            val pos = player?.currentPosition?.takeIf { it >= 0L } ?: current.positionMs
+            offlineRecitationRepo.savePlaybackPosition(current.reciterId, current.surahId, pos, dur)
+        }
+        runCatching {
+            player?.stop()
+            player?.release()
         }
         offlineSurahExoPlayer = null
         _offlinePlaybackState.value = OfflineSurahPlaybackState()

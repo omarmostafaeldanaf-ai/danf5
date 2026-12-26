@@ -126,6 +126,7 @@ class QuranRepository(private val context: Context) {
     }
 
     fun getAllSurahs(): List<Surah> = cachedSurahs
+    fun getAllAyahs(): List<Ayah> = cachedAllAyahs
     fun getJuzList(): List<JuzInfo> = cachedJuzList
     fun getPage(pageNumber: Int): MushafPage? = cachedPages[pageNumber.coerceIn(1, 604)]
     fun getSurah(surahId: Int): Surah? = cachedSurahs.firstOrNull { it.id == surahId }

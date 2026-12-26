@@ -108,7 +108,7 @@ import com.example.ui.components.OutlinedPillButton
 import com.example.ui.components.PillButton
 import com.example.ui.components.floatingNavBottomPadding
 import com.example.ui.theme.AmiriFontFamily
-import com.example.ui.theme.AmiriQuranFontFamily
+import com.example.ui.theme.HadithFontFamily
 import com.example.ui.theme.LocalAlDanafColors
 import kotlinx.coroutines.delay
 
@@ -456,9 +456,9 @@ fun DhikrReminderScreen(
                                         }
                                         Text(
                                             text = dueStepPair.second.textAr,
-                                            fontFamily = AmiriQuranFontFamily,
-                                            fontSize = 19.sp,
-                                            lineHeight = 32.sp,
+                                            fontFamily = HadithFontFamily,
+                                            fontSize = 21.sp,
+                                            lineHeight = 35.sp,
                                             color = MaterialTheme.colorScheme.onBackground,
                                             textAlign = TextAlign.Center,
                                             modifier = Modifier.fillMaxWidth()
@@ -1189,9 +1189,9 @@ fun DhikrReminderScreen(
 
                                                 Text(
                                                     text = phrase.textAr,
-                                                    fontFamily = AmiriQuranFontFamily,
-                                                    fontSize = 16.sp,
-                                                    lineHeight = 26.sp,
+                                                    fontFamily = HadithFontFamily,
+                                                    fontSize = 18.sp,
+                                                    lineHeight = 29.sp,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     maxLines = 2,
                                                     overflow = TextOverflow.Ellipsis
@@ -1480,9 +1480,9 @@ fun DhikrReminderScreen(
 
                                     Text(
                                         text = phrase.textAr,
-                                        fontFamily = AmiriQuranFontFamily,
-                                        fontSize = 18.sp,
-                                        lineHeight = 30.sp,
+                                        fontFamily = HadithFontFamily,
+                                        fontSize = 20.sp,
+                                        lineHeight = 33.sp,
                                         color = MaterialTheme.colorScheme.onBackground
                                     )
 

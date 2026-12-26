@@ -75,8 +75,10 @@ object AppRoutes {
     const val KHATMAH = "khatmah"
     const val HIJRI_CALENDAR = "hijri_calendar"
     const val OFFLINE_DOWNLOADS = "offline_downloads"
+    const val OFFLINE_PLAYER = "offline_player"
     const val DHIKR_REMINDER = "dhikr_reminder"
     const val FONT_SETUP = "font_setup"
+    const val TASMEE = "tasmee"
 }
 
 /**

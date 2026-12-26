@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.Icon
@@ -53,6 +54,7 @@ fun HomeFeatureShowcaseSection(
     downloadedSurahsCount: Int,
     muezzinName: String,
     cityName: String,
+    onOpenTasmee: () -> Unit,
     onOpenOfflineDownloads: () -> Unit,
     onOpenAdhan: () -> Unit,
     onPinWidget: () -> Unit,
@@ -61,6 +63,10 @@ fun HomeFeatureShowcaseSection(
     val isDark = LocalAlDanafColors.current.isDark
 
     // Distinct, theme-adaptive accents for each showcase card
+    val tasmeeAccent = if (isDark) Color(0xFF7BE0AD) else Color(0xFF1F6A4A)
+    val tasmeeSurface = if (isDark) Color(0xFF0E1D17) else Color(0xFFEEF8F3)
+    val tasmeeBadgeBg = Color(0xD90A1F16)
+
     val offlineAccent = if (isDark) Color(0xFFE7B866) else Color(0xFF9A6820)
     val offlineSurface = if (isDark) Color(0xFF1A140E) else Color(0xFFFFF8EC)
     val offlineBadgeBg = Color(0xD920140A)
@@ -111,6 +117,24 @@ fun HomeFeatureShowcaseSection(
                 )
             }
         }
+
+        // 0. Smart Quran Recitation (Tasmee with Whisper) Showcase Card
+        HomeEditorialFeatureCard(
+            imageResId = R.drawable.img_home_banner_forest,
+            imageContentDescription = "التسميع القرآني الذكي",
+            badgeText = "Whisper • تلقائي ومحدد",
+            title = "التسميع القرآني الذكي",
+            subtitle = "افتح صفحة مصحف بيضاء وتعرّف تلقائي على السورة والآية مع المتشابهات وتنبيه الأخطاء",
+            actionText = "ابدأ التسميع",
+            icon = Icons.Default.Mic,
+            accentColor = tasmeeAccent,
+            bodyContainerColor = tasmeeSurface,
+            badgeBgColor = tasmeeBadgeBg,
+            badgeTextColor = Color(0xFFB7F4D4),
+            isDark = isDark,
+            onClick = onOpenTasmee,
+            testTag = "home_tasmee_showcase_card"
+        )
 
         // 1. Offline Quran Recitations Showcase Card
         HomeEditorialFeatureCard(

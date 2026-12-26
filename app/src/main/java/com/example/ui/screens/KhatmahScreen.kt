@@ -78,8 +78,8 @@ import com.example.ui.components.OutlinedPillButton
 import com.example.ui.components.PillButton
 import com.example.ui.components.floatingNavBottomPadding
 import com.example.ui.theme.AmiriFontFamily
-import com.example.ui.theme.AmiriQuranFontFamily
 import com.example.ui.theme.LocalAlDanafColors
+import com.example.ui.theme.UthmanicHafsFontFamily
 
 private val PRESET_KHATMAH_DAYS = listOf(7, 15, 30, 45, 60)
 
@@ -724,9 +724,9 @@ private fun BookmarkSlotCard(
                         Column(modifier = Modifier.padding(10.dp)) {
                             Text(
                                 text = bookmark.snippet,
-                                fontFamily = AmiriQuranFontFamily,
-                                fontSize = 18.sp,
-                                lineHeight = 30.sp,
+                                fontFamily = UthmanicHafsFontFamily,
+                                fontSize = 19.sp,
+                                lineHeight = 34.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 color = MaterialTheme.colorScheme.onBackground

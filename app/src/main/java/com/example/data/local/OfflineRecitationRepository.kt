@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.data.model.OFFLINE_RECITERS
 import com.example.data.model.OfflineReciter
 import com.example.data.model.SurahDownloadStatus
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +42,10 @@ class OfflineRecitationRepository(
     private val rootDir = File(context.applicationContext.filesDir, "offline_recitations").apply {
         mkdirs()
     }
+    private val playbackPrefs = context.applicationContext.getSharedPreferences(
+        PREFS_PLAYBACK_POSITIONS,
+        Context.MODE_PRIVATE
+    )
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -60,8 +65,54 @@ class OfflineRecitationRepository(
     private val _batchState = MutableStateFlow(FullMushafBatchState())
     val batchState: StateFlow<FullMushafBatchState> = _batchState.asStateFlow()
 
+    private val _savedPositions = MutableStateFlow<Map<String, Long>>(loadAllSavedPositions())
+    val savedPositions: StateFlow<Map<String, Long>> = _savedPositions.asStateFlow()
+
     init {
         refreshAllStatuses()
+    }
+
+    private fun loadAllSavedPositions(): Map<String, Long> {
+        val result = mutableMapOf<String, Long>()
+        playbackPrefs.all.forEach { (k, v) ->
+            val pos = (v as? Long) ?: (v as? Int)?.toLong()
+            if (pos != null && pos >= MIN_RESUME_POSITION_MS) {
+                result[k] = pos
+            }
+        }
+        return result
+    }
+
+    fun getSavedPlaybackPosition(reciterId: String, surahId: Int): Long {
+        val key = keyFor(reciterId, surahId)
+        val pos = _savedPositions.value[key] ?: playbackPrefs.getLong(key, 0L)
+        return if (pos >= MIN_RESUME_POSITION_MS) pos else 0L
+    }
+
+    fun savePlaybackPosition(reciterId: String, surahId: Int, positionMs: Long, durationMs: Long = 0L) {
+        val key = keyFor(reciterId, surahId)
+        val nearEnd = durationMs > 0L && positionMs >= (durationMs - END_CLEAR_MARGIN_MS).coerceAtLeast(0L)
+        if (positionMs < MIN_RESUME_POSITION_MS || nearEnd) {
+            clearPlaybackPosition(reciterId, surahId)
+            return
+        }
+        val clamped = if (durationMs > 0L) positionMs.coerceIn(0L, durationMs) else positionMs
+        playbackPrefs.edit().putLong(key, clamped).apply()
+        val next = _savedPositions.value.toMutableMap()
+        next[key] = clamped
+        _savedPositions.value = next
+    }
+
+    fun clearPlaybackPosition(reciterId: String, surahId: Int) {
+        val key = keyFor(reciterId, surahId)
+        if (playbackPrefs.contains(key)) {
+            playbackPrefs.edit().remove(key).apply()
+        }
+        if (_savedPositions.value.containsKey(key)) {
+            val next = _savedPositions.value.toMutableMap()
+            next.remove(key)
+            _savedPositions.value = next
+        }
     }
 
     fun keyFor(reciterId: String, surahId: Int): String = "${safeId(reciterId)}:${surahId.coerceIn(1, 114)}"
@@ -365,6 +416,7 @@ class OfflineRecitationRepository(
         activeJobs.remove(key)?.cancel()
         val target = targetFileFor(reciterId, surahId)
         runCatching { if (target.exists()) target.delete() }
+        clearPlaybackPosition(reciterId, surahId)
         updateStatus(key, SurahDownloadStatus.NotDownloaded)
     }
 
@@ -382,6 +434,16 @@ class OfflineRecitationRepository(
         val map = _statuses.value.toMutableMap()
         map.keys.filter { it.startsWith(prefix) }.forEach { map.remove(it) }
         _statuses.value = map
+
+        val editor = playbackPrefs.edit()
+        val posMap = _savedPositions.value.toMutableMap()
+        posMap.keys.filter { it.startsWith(prefix) }.toList().forEach { k ->
+            posMap.remove(k)
+            editor.remove(k)
+        }
+        editor.apply()
+        _savedPositions.value = posMap
+
         if (_batchState.value.reciterId == reciterId) {
             _batchState.value = FullMushafBatchState()
         }
@@ -408,5 +470,25 @@ class OfflineRecitationRepository(
     companion object {
         private const val MIN_VALID_MP3_BYTES = 4_096L
         private const val FULL_MUSHAF_CONCURRENCY = 2
+        private const val PREFS_PLAYBACK_POSITIONS = "offline_playback_positions"
+        internal const val MIN_RESUME_POSITION_MS = 2_000L
+        internal const val END_CLEAR_MARGIN_MS = 3_000L
+    }
+}
+
+fun formatAudioDurationAr(ms: Long): String {
+    val totalSeconds = (ms.coerceAtLeast(0L) / 1000L)
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+    val raw = if (hours > 0L) {
+        String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format(Locale.US, "%02d:%02d", minutes, seconds)
+    }
+    return buildString(raw.length) {
+        for (ch in raw) {
+            append(if (ch in '0'..'9') ('٠' + (ch - '0')) else ch)
+        }
     }
 }

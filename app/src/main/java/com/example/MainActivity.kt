@@ -56,10 +56,12 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.KhatmahScreen
 import com.example.ui.screens.MushafFontSetupScreen
 import com.example.ui.screens.OfflineDownloadsScreen
+import com.example.ui.screens.OfflineSurahPlayerScreen
 import com.example.ui.screens.QiblaScreen
 import com.example.ui.screens.QuranScreen
 import com.example.ui.screens.RadioScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.TasmeeScreen
 import com.example.ui.theme.AlDanafTheme
 
 data class PendingWidgetAction(
@@ -348,7 +350,22 @@ fun AlDanafAppRoot(
                     composable(AppRoutes.OFFLINE_DOWNLOADS) {
                         OfflineDownloadsScreen(
                             viewModel = viewModel,
+                            onOpenPlayer = {
+                                navController.navigate(AppRoutes.OFFLINE_PLAYER) {
+                                    launchSingleTop = true
+                                }
+                            },
                             onBack = navigateHome
+                        )
+                    }
+
+                    composable(AppRoutes.OFFLINE_PLAYER) {
+                        OfflineSurahPlayerScreen(
+                            viewModel = viewModel,
+                            onBack = {
+                                val popped = navController.popBackStack()
+                                if (!popped) navigateToRoute(AppRoutes.OFFLINE_DOWNLOADS)
+                            }
                         )
                     }
 
@@ -374,11 +391,29 @@ fun AlDanafAppRoot(
                             }
                         )
                     }
+
+                    composable(AppRoutes.TASMEE) {
+                        TasmeeScreen(
+                            onOpenQuranPage = { targetPage ->
+                                quranTargetPage = targetPage.coerceIn(1, 604)
+                                navController.navigate(AppRoutes.QURAN) {
+                                    launchSingleTop = true
+                                }
+                            },
+                            onBack = {
+                                val popped = navController.popBackStack()
+                                if (!popped) navigateHome()
+                            }
+                        )
+                    }
                 }
 
-                // Floating rounded bottom bar: visible across app screens, HIDDEN completely in Quran & font setup modes!
+                // Floating rounded bottom bar: visible across app screens, HIDDEN completely in Quran, font setup, offline player & tasmee modes!
                 AnimatedVisibility(
-                    visible = currentRoute != AppRoutes.QURAN && currentRoute != AppRoutes.FONT_SETUP,
+                    visible = currentRoute != AppRoutes.QURAN &&
+                        currentRoute != AppRoutes.FONT_SETUP &&
+                        currentRoute != AppRoutes.OFFLINE_PLAYER &&
+                        currentRoute != AppRoutes.TASMEE,
                     enter = fadeIn() + slideInVertically { it / 2 },
                     exit = fadeOut() + slideOutVertically { it / 2 },
                     modifier = Modifier.align(Alignment.BottomCenter)

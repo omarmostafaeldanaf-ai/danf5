@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.Typeface
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -40,6 +42,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -79,6 +82,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -89,9 +93,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -1737,7 +1743,7 @@ private fun QcfWordGlyph(
 }
 
 @Composable
-private fun WahyPageNumberOrnament(
+internal fun WahyPageNumberOrnament(
     pageNumber: Int,
     isDark: Boolean,
     isLandscape: Boolean,
@@ -1752,8 +1758,61 @@ private fun WahyPageNumberOrnament(
     val badgeScale = fontScale.coerceIn(1f, 1.35f)
     val badgeWidth = (if (isLandscape) 144f else 118f).dp * badgeScale
     val badgeHeight = (if (isLandscape) 38f else 32f).dp * badgeScale
-    val numberFontSp = ((if (isLandscape) 16f else 13.5f) * badgeScale) / fontScale
     val inkColor = if (isDark) Color(0xFFF3F6F0) else Color(0xFF1A2219)
+    val pageText = remember(pageNumber) { pageNumber.toArabicDigits() }
+    val density = LocalDensity.current
+    val fontFamilyResolver = LocalFontFamilyResolver.current
+    val resolvedTypeface = remember(fontFamilyResolver) {
+        runCatching {
+            fontFamilyResolver.resolve(
+                fontFamily = CairoFontFamily,
+                fontWeight = FontWeight.Bold
+            ).value as? Typeface
+        }.getOrNull()
+    }
+    val (numberFontSp, inkCenterFromBaselinePx) = remember(
+        pageText,
+        badgeWidth,
+        badgeHeight,
+        density.density,
+        fontScale,
+        badgeScale,
+        resolvedTypeface
+    ) {
+        // Inner plaque of 260x64 vector spans y=14.75..49.25 (34.5 height) and x=24..156 (132 safe width)
+        val innerHeightPx = with(density) { (badgeHeight * (34.5f / 64f)).toPx() }
+        val innerWidthPx = with(density) { (badgeWidth * (132f / 260f)).toPx() }
+        val targetHeightPx = innerHeightPx * 0.84f
+        val targetWidthPx = innerWidthPx * 0.90f
+        val sampleSizePx = 100f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = sampleSizePx
+            typeface = resolvedTypeface ?: Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            isFakeBoldText = resolvedTypeface == null
+        }
+        val refBounds = Rect()
+        paint.getTextBounds("١٢٣٤٥٦٧٨٩", 0, 9, refBounds)
+        val textBounds = Rect()
+        paint.getTextBounds(pageText, 0, pageText.length, textBounds)
+        val refHeight = refBounds.height().toFloat().takeIf { it > 0f } ?: (sampleSizePx * 0.58f)
+        val measuredTextHeight = textBounds.height().toFloat()
+        val effectiveHeight = maxOf(refHeight, measuredTextHeight)
+        val measuredWidth = textBounds.width().toFloat().takeIf { it > 0f } ?: (pageText.length * sampleSizePx * 0.54f)
+        val optimalPx = minOf(
+            targetHeightPx * sampleSizePx / effectiveHeight,
+            targetWidthPx * sampleSizePx / measuredWidth
+        )
+        val optimalSp = (optimalPx / (density.density * fontScale))
+            .coerceIn(14f / fontScale, (36f * badgeScale) / fontScale)
+        val actualPx = optimalSp * density.density * fontScale
+        val inkCenterOffset = if (measuredTextHeight > 0f) {
+            ((textBounds.top + textBounds.bottom) / 2f) * (actualPx / sampleSizePx)
+        } else {
+            ((refBounds.top + refBounds.bottom) / 2f) * (actualPx / sampleSizePx)
+        }
+        optimalSp to inkCenterOffset
+    }
+    var verticalShiftPx by remember(pageText, numberFontSp) { mutableFloatStateOf(0f) }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Box(
@@ -1763,35 +1822,45 @@ private fun WahyPageNumberOrnament(
         ) {
             Image(
                 painter = painterResource(resId),
-                contentDescription = "صفحة ${pageNumber.toArabicDigits()}",
+                contentDescription = "صفحة $pageText",
                 contentScale = ContentScale.FillBounds,
                 modifier = Modifier.matchParentSize()
             )
+            // Center the inner text box exactly over the scalloped plaque (x=20..160 of 260, center at 90/260)
             Row(modifier = Modifier.matchParentSize()) {
+                Spacer(modifier = Modifier.weight(0.077f))
                 Box(
                     modifier = Modifier
-                        .weight(0.64f)
-                        .fillMaxHeight()
-                        .padding(start = 6.dp, end = 2.dp),
+                        .weight(0.538f)
+                        .fillMaxHeight(),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = pageNumber.toArabicDigits(),
+                        text = pageText,
                         style = TextStyle(
                             fontFamily = CairoFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = numberFontSp.sp,
-                            lineHeight = (numberFontSp * 1.1f).sp,
+                            lineHeight = (numberFontSp * 1.15f).sp,
                             color = inkColor,
                             platformStyle = PlatformTextStyle(includeFontPadding = false)
                         ),
                         maxLines = 1,
                         softWrap = false,
+                        overflow = TextOverflow.Visible,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.testTag("mushaf_page_number_text")
+                        onTextLayout = { layoutResult ->
+                            val boxCenterY = layoutResult.size.height / 2f
+                            val inkCenterY = layoutResult.firstBaseline + inkCenterFromBaselinePx
+                            verticalShiftPx = boxCenterY - inkCenterY
+                        },
+                        modifier = Modifier
+                            .wrapContentHeight(unbounded = true)
+                            .graphicsLayer { translationY = verticalShiftPx }
+                            .testTag("mushaf_page_number_text")
                     )
                 }
-                Spacer(modifier = Modifier.weight(0.36f))
+                Spacer(modifier = Modifier.weight(0.385f))
             }
         }
     }
@@ -2226,7 +2295,7 @@ private fun FatihaBasmalahAyahRow(
 }
 
 @Composable
-private fun SurahBannerCartouche(
+internal fun SurahBannerCartouche(
     surahId: Int,
     surahName: String,
     frameColor: Color,
@@ -2259,16 +2328,16 @@ private fun SurahBannerCartouche(
         )
         BoxWithConstraints(
             modifier = Modifier
-                .fillMaxWidth(0.41f)
-                .fillMaxHeight(0.76f),
+                .fillMaxWidth(0.45f)
+                .fillMaxHeight(0.88f),
             contentAlignment = Alignment.Center
         ) {
             val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
             if (glyphs != null) {
                 val calligraphySizeSp = remember(maxWidth, maxHeight, isLandscape, fontScale) {
-                    val byHeight = maxHeight.value * 0.68f
-                    val byWidth = maxWidth.value * 0.165f
-                    (minOf(byHeight, byWidth).coerceIn(13f, if (isLandscape) 30f else 22f)) / fontScale
+                    val byHeight = maxHeight.value * 0.96f
+                    val byWidth = maxWidth.value * 0.22f
+                    (minOf(byHeight, byWidth).coerceIn(16f, if (isLandscape) 42f else 34f)) / fontScale
                 }
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     Row(
@@ -2279,15 +2348,19 @@ private fun SurahBannerCartouche(
                             text = glyphs.first,
                             fontFamily = SurahNamesFontFamily,
                             fontSize = calligraphySizeSp.sp,
+                            lineHeight = (calligraphySizeSp * 1.05f).sp,
+                            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
                             color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
                             softWrap = false
                         )
-                        Spacer(modifier = Modifier.width(2.dp))
+                        Spacer(modifier = Modifier.width(3.dp))
                         Text(
                             text = glyphs.second,
                             fontFamily = SurahNamesFontFamily,
                             fontSize = calligraphySizeSp.sp,
+                            lineHeight = (calligraphySizeSp * 1.05f).sp,
+                            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
                             color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
                             softWrap = false
@@ -2295,11 +2368,13 @@ private fun SurahBannerCartouche(
                     }
                 }
             } else {
-                val fallbackSp = (if (isLandscape) 22f else 16f) / fontScale
+                val fallbackSp = (if (isLandscape) 26f else 21f) / fontScale
                 Text(
                     text = cleanTitle,
                     fontFamily = UthmanicHafsFontFamily,
                     fontSize = fallbackSp.sp,
+                    lineHeight = (fallbackSp * 1.08f).sp,
+                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground,
                     textAlign = TextAlign.Center,
